@@ -31,6 +31,12 @@ export default {
     SETTING_SAVE_POST_LINKS_DESC: "Ссылки на опубликованные записи и комментарии будут сохраняться в свойствах заметки",
     SETTING_MD_EMBEDS_AS_COMMENTS_NAME: "Считать .md-вложения комментариями к посту",
     SETTING_MD_EMBEDS_AS_COMMENTS_DESC: "Содержимое .md-вложений будет отрпавляться как комментарии в обсуждение поста",
+    SETTING_POST_START_MARKER_NAME: "Маркер начала",
+    SETTING_POST_START_MARKER_DESC: "Текст между этим маркером и маркером конца будет опубликован",
+    SETTING_POST_START_MARKER_PLACEHOLDER: "Введите маркер начала (например, :::post-start-here)",
+    SETTING_POST_END_MARKER_NAME: "Маркер конца",
+    SETTING_POST_END_MARKER_DESC: "Текст между маркером начала и этим маркером будет опубликован",
+    SETTING_POST_END_MARKER_PLACEHOLDER: "Введите маркер конца (например, :::post-end-here)",
     SECTION_PRESETS: "Пресеты",
     SETTING_ADD_CHANNEL_NAME: "Создание и использование пресетов",
     SETTING_ADD_CHANNEL_DESC: `Настоятельно рекомендуем внимательно ознакомиться с руководством пользователя, в нём детально описаны все функции плагина и поддерживаемые опции форматирования. Ключевые отличия способов публикации:

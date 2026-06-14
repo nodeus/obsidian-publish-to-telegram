@@ -31,6 +31,12 @@ export default {
     SETTING_SAVE_POST_LINKS_DESC: "Links to published posts and comments will be saved to the note's properties",
     SETTING_MD_EMBEDS_AS_COMMENTS_NAME: "Treat .md embeds as post comments",
     SETTING_MD_EMBEDS_AS_COMMENTS_DESC: "Contents of .md-attachments will be sent as comments to the post discussion",
+    SETTING_POST_START_MARKER_NAME: "Start marker",
+    SETTING_POST_START_MARKER_DESC: "Text between this marker and the end marker will be published",
+    SETTING_POST_START_MARKER_PLACEHOLDER: "Enter start marker (e.g. :::post-start-here)",
+    SETTING_POST_END_MARKER_NAME: "End marker",
+    SETTING_POST_END_MARKER_DESC: "Text between the start marker and this marker will be published",
+    SETTING_POST_END_MARKER_PLACEHOLDER: "Enter end marker (e.g. :::post-end-here)",
     SECTION_PRESETS: "Presets",
     SETTING_ADD_CHANNEL_NAME: "Preset creation and usage",
     SETTING_ADD_CHANNEL_DESC: `We strongly recommend that you carefully read the user guide, it describes all plugin features and supported formatting options. Key differences between publication methods:
