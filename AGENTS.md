@@ -23,12 +23,32 @@ Conventional Commits: `<type>(<scope>): <description>`
 ## Build & verify
 
 ```sh
-npm run dev     # esbuild watch → main.js (unminified)
-npm run build   # esbuild production → main.js (minified)
-npx tsc --noEmit   # typecheck (not in package.json scripts, but tsconfig is strict)
+npm run dev       # esbuild watch → main.js (unminified)
+npm run build     # esbuild production → main.js (minified)
+npm run build:fork  # esbuild production → fork-release/main.js + manifest.json + styles.css
 ```
 
 No test suite exists. Verify by building and loading in Obsidian.
+
+## Fork builds
+
+This is a fork. To avoid overwriting the original author's release:
+
+- `npm run build:fork` outputs to `fork-release/` (main.js, manifest.json, styles.css)
+- `fork-release/` is gitignored — copy it to your Obsidian vault's plugins directory
+- Original `main.js` stays untouched for reference/diff
+
+## Upstream sync
+
+To merge upstream changes from the original repo:
+
+1. Add upstream remote: `git remote add upstream <original-repo-url>`
+2. Fetch: `git fetch upstream`
+3. Merge: `git merge upstream/main` (or rebase onto develop)
+4. Custom code (markers, SecretStorage) is isolated in `src/telegram.ts` — minimal conflicts
+5. Settings fields in `src/types.ts` are additive — may need conflict resolution if upstream restructures
+6. Run `npm run build && npm run lint` to verify after merge
+7. Use `npm run build:fork` to create the release for your Obsidian vault
 
 ## Architecture
 

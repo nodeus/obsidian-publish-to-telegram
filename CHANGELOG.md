@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.7.1] — 2026-06-14
+
+### Fixed
+- **Content markers**: `extractMarkerContent` now correctly handles single markers (start-only or end-only).
+  Previously required both markers to be present; now supports:
+  - Only start marker → publishes from marker to end of note
+  - Only end marker → publishes from beginning of note to marker
+
+### Added
+- `build:fork` npm script — builds to `fork-release/` directory (main.js, manifest.json, styles.css).
+  Avoids overwriting original author's release files.
+- Fork builds and upstream sync documentation in `AGENTS.md`.
+
 ## [2.7.0] — 2026-05-17
 
 ### Added

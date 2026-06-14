@@ -137,7 +137,13 @@ Default markers:
 - Start marker: `:::post-start-here`
 - End marker: `:::post-end-here`
 
-You can configure custom markers globally in the plugin settings, or override them per preset. If no markers are found in the note, the entire note content is published.
+You can configure custom markers globally in the plugin settings, or override them per preset.
+
+**Marker behavior:**
+- Both markers present → publishes text between them
+- Only start marker → publishes from marker to end of note
+- Only end marker → publishes from beginning of note to marker
+- No markers found → publishes entire note content
 
 ### Attachments
 

@@ -63,9 +63,14 @@ export function extractFrontmatter(content: string): { frontmatter: string; body
 }
 
 export function extractMarkerContent(body: string, startMarker: string, endMarker: string): string {
-    if (!startMarker || !endMarker) return body;
-    const startIdx = body.indexOf(startMarker);
-    const endIdx = body.indexOf(endMarker, startIdx !== -1 ? startIdx + startMarker.length : 0);
+    const hasStart = !!startMarker;
+    const hasEnd = !!endMarker;
+
+    if (!hasStart && !hasEnd) return body;
+
+    const startIdx = hasStart ? body.indexOf(startMarker) : -1;
+    const endIdx = hasEnd ? body.indexOf(endMarker, startIdx !== -1 ? startIdx + startMarker.length : 0) : -1;
+
     if (startIdx !== -1 && endIdx !== -1 && startIdx < endIdx) {
         return body.slice(startIdx + startMarker.length, endIdx);
     }
