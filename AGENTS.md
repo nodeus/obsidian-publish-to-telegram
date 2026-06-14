@@ -23,23 +23,43 @@ Conventional Commits: `<type>(<scope>): <description>`
 ## Build & verify
 
 ```sh
-npm run dev     # esbuild watch → main.js (unminified)
-npm run build   # esbuild production → main.js (minified)
-npx tsc --noEmit   # typecheck (not in package.json scripts, but tsconfig is strict)
+npm run dev       # esbuild watch → main.js (unminified)
+npm run build     # esbuild production → main.js (minified)
+npm run build:fork  # esbuild production → fork-release/main.js + manifest.json + styles.css
 ```
 
-No test suite exists. Verify by building and loading in Obsidian.
+## Fork builds
+
+This is a fork. To avoid overwriting the original author's release:
+
+- `npm run build:fork` outputs to `fork-release/` (main.js, manifest.json, styles.css)
+- `fork-release/` is gitignored — copy it to your Obsidian vault's plugins directory
+- Original `main.js` stays untouched for reference/diff
+
+## Upstream sync
+
+To merge upstream changes from the original repo:
+
+1. Add upstream remote: `git remote add upstream https://github.com/pan4ratte/obsidian-publish-to-telegram.git`
+2. Fetch: `git fetch upstream`
+3. Merge: `git merge upstream/main` (resolve conflicts in favor of upstream)
+4. Custom code (markers) is in `src/telegram.ts` and `src/telegram-bot.ts` — may need re-application
+5. Run `npm run build && npm run lint` to verify after merge
+6. Use `npm run build:fork` to create the release for your Obsidian vault
 
 ## Architecture
 
 - **Entrypoint**: `main.ts` exports `SendToTelegramPlugin` (default export). Compiled via esbuild into single-file `main.js`.
 - **`obsidian` is external** — never bundled. Listed in `devDependencies` only for types.
 - **Core modules** under `src/`:
-  - `types.ts` — `TelegramChannel`, `TelegramSettings`, `DEFAULT_SETTINGS`
-  - `telegram.ts` — all Telegram Bot API interaction, content formatting, attachment handling
-  - `gui.ts` — settings tab (`TelegramSettingTab`), modals (`MultiPresetModal`, `FormattingHelpModal`, `ConfirmationModal`)
+  - `types.ts` — `TelegramChannel`, `TelegramSettings`, `DEFAULT_SETTINGS`, `TelegramSecrets`
+  - `telegram.ts` — GramJS client, message sending, media uploads, scheduled posts
+  - `telegram-bot.ts` — Bot API path (alternative to GramJS)
+  - `markdown.ts` — Obsidian markdown → Telegram HTML conversion
+  - `gui.ts` — settings tab (`TelegramSettingTab`), modals (`MultiPresetModal`, `FormattingHelpModal`)
+  - `util.ts` — shared error-handling helpers
 - **i18n**: `lang/helpers.ts` picks `en` or `ru` via `moment.locale()`. Add new locale files in `lang/` and register in `localeMap`.
-- **Only runtime dependency**: `telegram-markdown-v2` (Obsidian MD → Telegram MarkdownV2 conversion).
+- **Only runtime dependency**: `telegram` (GramJS) for MTProto API access.
 
 ## Key conventions
 

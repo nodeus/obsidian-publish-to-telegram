@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.0.0-fork.1] — 2026-06-14
+
+### Added
+- **Post content markers** — publish only a specific part of a note using start/end markers.
+  - Default markers: `:::post-start-here` and `:::post-end-here`
+  - Configurable globally in plugin settings or per preset
+  - Behavior: both markers → text between them; only start → from marker to end; only end → from start to marker; no markers → entire note
+- Fork-release build: `npm run build:fork` outputs to `fork-release/` directory
+
 ## 4.0.0
 
 ### Major update

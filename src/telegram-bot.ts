@@ -34,6 +34,29 @@ function extractFrontmatter(content: string): { body: string } {
     return { body: match ? content.slice(match[0].length) : content };
 }
 
+// ─── Post marker extraction ──────────────────────────────────────────────────
+
+function extractMarkerContent(body: string, startMarker: string, endMarker: string): string {
+    const hasStart = !!startMarker;
+    const hasEnd = !!endMarker;
+
+    if (!hasStart && !hasEnd) return body;
+
+    const startIdx = hasStart ? body.indexOf(startMarker) : -1;
+    const endIdx = hasEnd ? body.indexOf(endMarker, startIdx !== -1 ? startIdx + startMarker.length : 0) : -1;
+
+    if (startIdx !== -1 && endIdx !== -1 && startIdx < endIdx) {
+        return body.slice(startIdx + startMarker.length, endIdx);
+    }
+    if (startIdx !== -1 && endIdx === -1) {
+        return body.slice(startIdx + startMarker.length);
+    }
+    if (startIdx === -1 && endIdx !== -1) {
+        return body.slice(0, endIdx);
+    }
+    return body;
+}
+
 // ─── Split helpers ────────────────────────────────────────────────────────────
 
 function splitBodyByMarkers(body: string): string[] {
@@ -621,7 +644,12 @@ export async function sendNoteViaBotApi(
     if (targets.length === 0) throw new Error(t.ERR_NO_CHAT_TARGETS);
 
     const content = await app.vault.read(file);
-    const { body } = extractFrontmatter(content);
+    const { body: rawBody } = extractFrontmatter(content);
+
+    // Apply post markers (start/end extraction)
+    const startMarker = channel.postStartMarker || _settings.postStartMarker;
+    const endMarker = channel.postEndMarker || _settings.postEndMarker;
+    const body = extractMarkerContent(rawBody, startMarker, endMarker);
 
     // ── Edit existing message ─────────────────────────────────────────────────
 

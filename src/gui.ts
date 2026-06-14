@@ -990,6 +990,29 @@ export class TelegramSettingTab extends PluginSettingTab {
                         });
                 })
                 .settingEl.addClass("telegram-preset-default");
+
+            // Post markers settings
+            new Setting(channelDiv).setName(t.SETTING_POST_START_MARKER_NAME).setDesc(t.SETTING_POST_START_MARKER_DESC)
+                .addText(text => text.setPlaceholder(t.SETTING_POST_START_MARKER_PLACEHOLDER).setValue(channel.postStartMarker ?? this.plugin.settings.postStartMarker)
+                    .onChange(async (v) => {
+                        if (v === '') {
+                            delete channel.postStartMarker;
+                        } else {
+                            channel.postStartMarker = v;
+                        }
+                        await this.plugin.saveSettings();
+                    }));
+
+            new Setting(channelDiv).setName(t.SETTING_POST_END_MARKER_NAME).setDesc(t.SETTING_POST_END_MARKER_DESC)
+                .addText(text => text.setPlaceholder(t.SETTING_POST_END_MARKER_PLACEHOLDER).setValue(channel.postEndMarker ?? this.plugin.settings.postEndMarker)
+                    .onChange(async (v) => {
+                        if (v === '') {
+                            delete channel.postEndMarker;
+                        } else {
+                            channel.postEndMarker = v;
+                        }
+                        await this.plugin.saveSettings();
+                    }));
         });
     }
 

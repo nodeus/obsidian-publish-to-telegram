@@ -204,7 +204,23 @@ Standard formatting is available for posts made via the “Account” and “Bot
 
 In addition to the formatting that will be reflected in the Telegram post, you can use the comment syntax `<!-- hidden text -->` or `%% hidden text %%` to add information to your notes that will not be included in the post content when it is published.
 
-### 3.2 Splitting the note into multiple posts
+### 3.2 Post content markers
+
+You can publish only a specific part of a note by using **start** and **end markers**. Only the text between the markers will be sent to Telegram.
+
+Default markers:
+- Start marker: `:::post-start-here`
+- End marker: `:::post-end-here`
+
+**Marker behavior:**
+- Both markers present → publishes text between them
+- Only start marker → publishes from marker to end of note
+- Only end marker → publishes from beginning of note to marker
+- No markers found → publishes entire note content
+
+You can configure custom markers globally in the plugin settings, or override them per preset. Markers must be on their own line.
+
+### 3.3 Splitting the note into multiple posts
 
 You can also use the special command `<!-- \split -->` or `%% \split %%` to split the text of your note into separate posts. If you use this command, the plugin will publish all posts at the same time. Attachments (see below), including pre-written comments, must appear before the special command that marks the end of the post.
 
