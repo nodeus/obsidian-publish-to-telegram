@@ -1,218 +1,154 @@
 export default {
-    MENU_TITLE: "Опубликовать в Telegram",
-    NOTICE_SUCCESS: "Успешно опубликовано ✅",
-    NOTICE_ERR_CONFIG: "Ошибка: Настройте хотя бы один пресет.",
-    NOTICE_ERR_SEND: "Ошибка отправки: ",
-    NOTICE_ERR_NO_DEFAULT: "Ошибка: Пресет по умолчанию не установлен.",
+    // ─── Settings ────────────────────────────────────────────────────────────────
     SETTING_HEADER: "Настройки Publish to Telegram",
-    SETTING_DESCRIPTION: "Плагин позволяет опубликовать активную заметку в Telegram с помощью сочетаний клавиш, палитры команд и контекстных меню. Поддерживается стандартное форматирование текста Telegram, а также загрузка фото, альбомов и документов. Доступны расширенные настройки публикации: пост сразу в несколько каналов/групп, пост без звука и перемещение медиа под текст поста.",
-    SETTING_ADD_CHANNEL_NAME: "Инструкция по настройке",
-    SETTING_ADD_CHANNEL_DESC: `Плагин работает через ваш личный бот, отправляя ему содержание активной заметки и информацию о канале/группе для публикации. В целях безопасности не передавайте управление вашим ботом третьим лицам.
+    SETTING_DESCRIPTION: "Данный плагин позволяет публиковать ваши заметки напрямую в каналы, группы и личные сообщения в Telegram. Поддерживаются все опции форматирования Telegram, а также вложения медиа и документов. Расширенные настройки публикации позволяют делать запланированные посты, отправлять их сразу в несколько чатов одновременно, и не только.",
+    CHANGELOG_BANNER_PREFIX: "Что нового в версии ",
+    CHANGELOG_BANNER_DISMISS: "Скрыть до следующего обновления",
+    SECTION_GENERAL: "Основные",
+    AUTH_NOT_CONNECTED: "Нет авторизованных Telegram-аккаунтов",
+    AUTH_LOGOUT_BTN: "Выйти",
+    AUTH_ADD_BOT_TOKEN_BTN: "Добавить бота",
+    AUTH_LOGIN_BTN: "Войти",
+    AUTH_ADD_ACCOUNT_BTN: "Добавить аккаунт",
+    AUTH_MANAGE_CREDENTIALS_TOOLTIP: "Управление ботами и аккаунтами",
+    AUTH_MANAGE_CREDENTIALS_BTN: "Ваши аккаунты и боты",
+    AUTH_STEP_1: "Авторизация: Шаг 1 из 2",
+    AUTH_PHONE_PLACEHOLDER: "+79001234567",
+    AUTH_SEND_CODE_BTN: "Отправить код",
+    AUTH_PHONE_NOTE: "*Номер, привязанный к аккаунту Telegram, с которого будут делаться публикации",
+    AUTH_PHONE_USE_QR: "Войти по QR-коду",
+    AUTH_QR_TITLE: "Войти по QR-коду",
+    AUTH_QR_NOTE: "Откройте Telegram на телефоне → Настройки → Устройства → Подключить устройство и отсканируйте код.",
+    AUTH_QR_USE_PHONE: "Войти по номеру телефона",
+    AUTH_STEP_2: "Авторизация: Шаг 2 из 2",
+    AUTH_CODE_PLACEHOLDER: "Введите код…",
+    AUTH_VERIFY_BTN: "Подтвердить",
+    AUTH_CODE_NOTE: "*Код придёт в Telegram",
+    AUTH_PASSWORD_PLACEHOLDER: "Введите пароль…",
+    AUTH_PASSWORD_REQUIRED: "В вашем телеграм-аккаунте включена двухфакторная аутентификация. Для входа необходим облачный пароль.",
+    AUTH_LOADING: "Подождите…",
+    SETTING_SAVE_POST_LINKS_NAME: "Сохранять ссылки на посты и комментарии",
+    SETTING_SAVE_POST_LINKS_DESC: "Ссылки на опубликованные записи и комментарии будут сохраняться в свойствах заметки",
+    SETTING_MD_EMBEDS_AS_COMMENTS_NAME: "Считать .md-вложения комментариями к посту",
+    SETTING_MD_EMBEDS_AS_COMMENTS_DESC: "Содержимое .md-вложений будет отрпавляться как комментарии в обсуждение поста",
+    SECTION_PRESETS: "Пресеты",
+    SETTING_ADD_CHANNEL_NAME: "Создание и использование пресетов",
+    SETTING_ADD_CHANNEL_DESC: `Настоятельно рекомендуем внимательно ознакомиться с руководством пользователя, в нём детально описаны все функции плагина и поддерживаемые опции форматирования. Ключевые отличия способов публикации:
 
-1. Cоздайте бота с помощью @BotFather и вставьте его токен в соответствующее поле.
-2. Узнайте ID вашего канала/группы у @userinfobot и вставьте его в соответствующее поле.
-3. Добавьте вашего бота в канал/группу и выдайте ему права на отправку сообщениий.`,
-    SETTING_ADD_CHANNEL: "Создать новый пресет публикации",
-    SETTING_FORMATTING_HELP: "Справка по использованию",
-    SETTING_OPEN_BOTFATHER: "Открыть @BotFather",
+1. Аккаунт может постить с использованием функций Telegram Premium, но не может постить rich-text сообщения.
+2. Боты могут постить rich-text сообщения, но не могут постить с использованием функций Telegram Premium.
+3. Опционально, боты могут постить сообщения без использования rich-text форматирования`,
     SETTING_OPEN_USERINFOBOT: "Открыть @userinfobot",
-    SETTING_BOT_TOKEN_NAME: "Токен бота",
-    SETTING_BOT_TOKEN_DESC: "Токен хранится в защищённом хранилище Obsidian (SecretStorage)",
-    SETTING_BOT_TOKEN_SAVED: "✓ Токен сохранён",
-    SETTING_BOT_TOKEN_NOT_SET: "⛔ Токен не задан",
-    SETTING_BOT_TOKEN_SAVE_BTN: "💾 Сохранить",
-    SETTING_BOT_TOKEN_DELETE_BTN: "🗑️ Удалить",
-    NOTICE_TOKEN_SAVED: "Токен сохранён в Secret storage под именем Publish-to-tg-bot-token",
-    NOTICE_TOKEN_DELETED: "Токен удалён",
-    NOTICE_ERR_NO_TOKEN: "Токен бота не найден. Укажите его в настройках плагина.",
-    SETTING_CHAT_ID_NAME: "ID целевого канала/группы",
-    SETTING_CHAT_ID_DESC: "Получите его у @userinfobot",
-    SETTING_DELETE_CHANNEL: "Удалить пресет",
+    SETTING_OPEN_BOTFATHER: "Открыть @BotFather",
+    SETTING_FORMATTING_HELP: "Руководство пользователя",
+    SETTING_ADD_PRESET: "Создать пресет",
+    SETTING_METHOD_NAME: "Выберите способ публикации по умолчанию",
+    SETTING_METHOD_DESC: "Используется по умолчанию для публикации с помощью пресета",
+    SETTING_SECONDARY_NAME: "Использовать дополнительные способы публикации",
+    SETTING_SECONDARY_DESC: "Дополнительные способы публикации можно использовать через расширенные настройки публикации",
+    METHOD_ACCOUNT: "Аккаунт",
+    METHOD_BOT: "Бот",
+    METHOD_BOT_RICH: "Бот + rich-text",
+    SETTING_BOT_TOKEN_NAME: "Введите токен бота",
+    SETTING_BOT_TOKEN_DESC: "Получите его у @BotFather",
+    BOT_TOKEN_SAVE_BTN: "Сохранить",
+    BOT_TOKEN_INCOMPLETE: "Введите токен бота",
+    BOT_TOKEN_INVALID: "Не удалось проверить токен бота",
+    BOT_TOKEN_DEFAULT_NAME: "Бот",
+    SETTING_BOT_TOKEN_SELECT_NAME: "Выберите бота для публикации",
+    SETTING_BOT_TOKEN_SELECT_DESC: "Один из сохранённых ботов, который будет постить в целевые чаты",
+    SETTING_BOT_TOKEN_SELECT_PLACEHOLDER: "Выберите бота…",
+    SETTING_BOT_TOKEN_EMPTY_HINT: "Ботов пока нет, сначала добавьте бота в плагин",
+    SETTING_ACCOUNT_NAME: "Выберите аккаунт",
+    SETTING_ACCOUNT_DESC: "Один из авторизованных аккаунтов, который будет постить в целевые чаты",
+    SETTING_ACCOUNT_PLACEHOLDER: "Выберите аккаунт…",
+    SETTING_ACCOUNT_EMPTY_HINT: "Аккаунтов пока нет, сначала авторизуйтесь",
+    SETTING_CHOOSE_ACCOUNT_FIRST: "Выберите аккаунт, чтобы загрузить чаты",
+    CHANNEL_DEFAULT_NAME: "Пресет",
+    SETTING_PLACE_HOLDER_NAME: "Название пресета…",
+    SETTING_PLACEHOLDER_CHAT: "@username или ID…",
+    SETTING_CHAT_PICKER_LOADING: "Загружаем чаты…",
+    SETTING_PLACEHOLDER_CHAT_SEARCH: "Начните писать для поиска целевых чатов или введите @username или ID вручную…",
     SETTING_DEFAULT_CHANNEL: "Установить как пресет по умолчанию",
-    SETTING_DEFAULT_DESC: "Вы можете публиковать с пресетом по умолчанию с помощью сочетания клавиш.",
-    SETTING_PLACE_HOLDER_NAME: "Введите название пресета...",
-    SETTING_PLACEHOLDER_TOKEN: "Введите токен...",
-    SETTING_PLACEHOLDER_CHAT: "Введите ID...",
-    CHANNEL_DEFAULT_NAME: "Канал",
-    UNTITLED_CHANNEL: "Без названия",
-    TOOLTIP_EDIT: "Изменить название",
-    CONFIRM_DELETE_TITLE: "Удалить пресет?",
-    CONFIRM_DELETE_MSG: "Вы уверены, что хотите удалить пресет \"{name}\"? Это действие нельзя отменить.",
-    CONFIRM_DELETE_BTN: "Да, удалить",
-    CONFIRM_CANCEL_BTN: "Отмена",
-    COMMAND_SEND_DEFAULT: "Опубликовать с помощью пресета по умолчанию",
-    COMMAND_SEND_MULTIPLE: "Опубликовать с расширенными настройками",
-    COMMAND_SEND_TO_PRESET: "Опубликовать в",
-    COMMAND_SHOW_FORMATTING_HELP: "Открыть справку по использованию",
+    SETTING_DEFAULT_DESC: "Позволяет публиковать из контекстного меню или с помощью сочетания клавиш",
+
+    // ─── Advanced settings ────────────────────────────────────────────────────────
     MULTI_PRESET_TITLE: "Расширенные настройки публикации",
-    MULTI_PRESET_CHANNEL_SELECTION: "Выберите каналы/группы для публикации",
-    MULTI_PRESET_ADVANCED_FORMATTING: "Расширенное форматирование",
-    MULTI_PRESET_POST_BTN: "Опубликовать",
-    MULTI_PRESET_NO_SELECTION: "Выберите хотя бы один пресет",
+    MULTI_PRESET_CHANNEL_SELECTION: "Выберите пресет",
+    MULTI_PRESET_METHOD_DEFAULT: "По умолчанию ({method})",
+    MULTI_PRESET_ADVANCED_FORMATTING: "Расширенное настройки поста",
     MULTI_PRESET_SILENT_POST_NAME: "Опубликовать без звука",
     MULTI_PRESET_SILENT_POST_DESC: "Подписчики получат уведомление без звука",
     MULTI_PRESET_ATTACHMENTS_NAME: "Вложения под текстом",
     MULTI_PRESET_ATTACHMENTS_DESC: "Отображать текст сообщения над прикреплёнными медиафайлами",
-    MULTI_PRESET_UPDATE_HEADING: "Отредактировать пост",
-    MULTI_PRESET_UPDATE_NAME: "Обновить существующий пост",
-    MULTI_PRESET_UPDATE_NAME_DESC: "Ссылки хранятся в свойстве telegram_links",
-    MULTI_PRESET_UPDATE_NO_OPTION: "Выберите ссылку на пост",
+    MULTI_PRESET_SCHEDULE_NAME: "Запланировать публикацию",
+    MULTI_PRESET_SCHEDULE_DESC: "Оставьте пустым, чтобы опубликовать сейчас",
+    MULTI_PRESET_UPDATE_HEADING: "Редактирование",
+    MULTI_PRESET_UPDATE_NAME: "Редактировать пост",
+    MULTI_PRESET_UPDATE_NAME_DESC: "Ссылки хранятся в свойстве tg_posts",
+    MULTI_PRESET_UPDATE_RESOLVING: "Загрузка…",
+    MULTI_PRESET_EDIT_COMMENTS_NAME: "Редактировать комментарии",
+    MULTI_PRESET_EDIT_COMMENTS_DESC: "Ссылки хранятся в свойстве tg_comments",
+    MULTI_PRESET_UPDATE_NO_LINKS: "Ссылки на посты не найдены в свойствах заметки",
+    MULTI_PRESET_EDIT_COMMENTS_NO_LINKS: "Ссылки на комментарии не найдены в свойствах заметки",
+    MULTI_PRESET_UPDATE_NO_OPTION: "Выберите ссылку",
+    MULTI_PRESET_EDIT_COMMENTS_ALL_CHATS: "Редактировать во всех чатах",
     MULTI_PRESET_UPDATE_LINK_LABEL: "{link}",
-    MULTI_PRESET_UPDATE_NO_LINKS: "Ссылки на пост не найдены в свойствах",
-    MULTI_PRESET_UPDATE_RESOLVING: "Поиск канала…",
-    MULTI_PRESET_UPDATE_WILL_USE: "Пост будет обновлён в {name}",
-    MULTI_PRESET_UPDATE_NO_MATCH: "Подходящий пресет не найден!",
-    MULTI_PRESET_UPDATE_NO_MATCH_NOTICE: "Подходящий к ссылке пресет не найден!",
-    SETTING_SAVE_POST_LINKS_NAME: "Сохранять ссылки на посты",
-    SETTING_SAVE_POST_LINKS_DESC: "Если включено, ссылка на опубликованную запись будет сохранена в свойствах заметки",
-    SETTING_MD_EMBEDS_AS_COMMENTS_NAME: "Считать .md-вложения комментариями к посту",
-    SETTING_MD_EMBEDS_AS_COMMENTS_DESC: "Если включено, после публикации бот отправит комментарий к посту с содержимым .md-вложения",
-    SETTING_POST_START_MARKER_NAME: "Маркер начала поста",
-    SETTING_POST_START_MARKER_DESC: "Текст, который обозначает начало содержимого, отправляемого в Telegram",
-    SETTING_POST_START_MARKER_PLACEHOLDER: "Введите маркер начала (например, :::post-start-here)",
-    SETTING_POST_END_MARKER_NAME: "Маркер конца поста",
-    SETTING_POST_END_MARKER_DESC: "Текст, который обозначает конец содержимого, отправляемого в Telegram",
-    SETTING_POST_END_MARKER_PLACEHOLDER: "Введите маркер конца (например, :::post-end-here)",
-    SETTING_LIMITS_INFO_NAME: "Лимиты Telegram",
-    SETTING_LIMITS_INFO_DESC: "Информация о лимитах публикации в Telegram",
-    SETTING_LIMITS_INFO_TEXT: "Стандартные лимиты Telegram: до 4096 символов для обычных ботов, до 10 000 символов для премиум‑ботов. Лимиты на медиа: фото до 10 МБ, видео до 50 МБ, документы до 50 МБ на файл.",
-    SETTING_LIMITS_INFO_LINK: "Подробнее: https://limits.tginfo.me/",
+    MULTI_PRESET_UPDATE_WILL_USE: "Будет отредактировано в {name}",
+    MULTI_PRESET_UPDATE_NO_MATCH: "Не удалось определить источник ссылки",
+    MULTI_PRESET_POST_BTN: "Опубликовать",
+    MULTI_PRESET_EDIT_BTN: "Редактировать",
 
-    LIMITS_WARNING_TITLE: "Содержимое слишком длинное",
-    LIMITS_WARNING_MSG: "Содержимое превышает 4096 символов ({length}). Telegram может обрезать его. Отправить всё равно?",
-    LIMITS_WARNING_SEND: "Всё равно отправить",
-    LIMITS_WARNING_CANCEL: "Отмена",
+    // ─── Commands ─────────────────────────────────────────────────────────────────
+    COMMAND_SEND_DEFAULT: "Опубликовать с помощью пресета по умолчанию",
+    COMMAND_SEND_MULTIPLE: "Опубликовать с расширенными настройками",
+    COMMAND_SHOW_FORMATTING_HELP: "Открыть руководство пользователя",
+    COMMAND_SHOW_CHANGELOG: "Показать список изменений",
+    COMMAND_SEND_TO_PRESET: "Опубликовать в",
 
-    FORMATTING_HELP_CONTENT: `
-Данную справку можно вызвать из палитры команд, введя "Publish to Telegram: Открыть справку по использованию".
+    // ─── Notifications ────────────────────────────────────────────────────────────
+    NOTICE_PUBLISHING: "Публикуем пост…",
+    NOTICE_EDITING: "Редактируем пост…",
+    NOTICE_EDITING_COMMENTS: "Редактируем комментарий…",
+    NOTICE_PUBLISHING_COMMENTS: "Публикуем заготовленные комментарии…",
+    NOTICE_SUCCESS: "Успешно опубликовано ✅",
+    NOTICE_EDITED: "Пост отредактирован ✅",
+    NOTICE_COMMENTS_EDITED: "Комментарий отредактирован ✅",
+    NOTICE_SCHEDULED: "Публикация запланирована ✅",
+    NOTICE_SCHEDULED_LINK_SAVED: 'Ссылка на запланированный пост «{title}» добавлена в свойства',
+    NOTICE_SCHEDULED_LINK_FAILED: 'Не удалось получить ссылку на запланированный пост «{title}»',
+    NOTICE_ERR_CONFIG: "Ошибка: Выберите хотя бы один пресет.",
+    NOTICE_ERR_SEND: "Ошибка отправки: ",
+    NOTICE_ERR_TOO_LONG_TEXT: "Ошибка: Данный метод публикации поддерживает текст менее 4097 символов.",
+    NOTICE_ERR_TOO_LONG_CAPTION: "Ошибка: Данный метод публикации поддерживает текст с вложениями менее 1025 симловов.",
+    NOTICE_ERR_RICH_LOCAL_MEDIA: "Ошибка: Rich-text сообщения поддерживают только веб-медиа, локальные вложения нельзя отправить методом «бот + rich».",
+    NOTICE_ERR_NOT_AUTHENTICATED: "Ошибка: Перед публикацией авторизуйтесь в Telegram в настройках плагина.",
+    NOTICE_ERR_NOT_MODIFIED: "Нечего обновлять: содержимое не изменилось.",
+    NOTICE_COMMENT_DISCUSSION_NOT_FOUND: "Не удалось найти сообщение в обсуждении для комментирования.",
+    NOTICE_COMMENT_FAILED: "Ошибка комментария: {error}",
+    ERR_MEDIA_PREPARE_FAILED: "Не удалось подготовить медиа к отправке",
+    ERR_BOT_TOKEN_NOT_CONFIGURED: "Для этого пресета не настроен бот, выберите бот для публикации",
+    ERR_NO_CHAT_TARGETS: "Для этого пресета не настроены целевые чаты, выберите чаты в поиске или введите @username или ID вручную.",
+    AUTH_SUCCESS: "Успешная авторизация",
+    AUTH_ERROR: "Ошибка авторизации",
+    MULTI_PRESET_NO_SELECTION: "Выберите пресет",
+    MULTI_PRESET_UPDATE_NO_MATCH_NOTICE: "Не удалось определить источник ссылки!",
 
-### Пресеты
+    // ─── Other ───────────────────────────────────────────────────────────────────
+    MENU_TITLE: "Опубликовать в Telegram",
+    CONFIRM_DELETE_TITLE: "Удалить пресет?",
+    CONFIRM_DELETE_MSG: "Вы уверены, что хотите удалить пресет \"{name}\"? Это действие нельзя отменить.",
+    CONFIRM_DELETE_BTN: "Да, удалить",
+    CONFIRM_LOGOUT_TITLE: "Выйти из аккаунта?",
+    CONFIRM_LOGOUT_MSG: "Вы уверены, что хотите выйти из аккаунта «{name}»?",
+    CONFIRM_LOGOUT_BTN: "Да, выйти",
+    CONFIRM_CANCEL_BTN: "Отмена",
+    CREDENTIALS_BOT_TOKENS_HEADING: "Сохранённые боты",
+    CREDENTIALS_ACCOUNT_HEADING: "Авторизованные аккаунты",
+    CREDENTIALS_NO_TOKENS: "Пока не добавлен ни один бот",
+    CREDENTIALS_RENAME_TOKEN: "Переименовать",
+    CREDENTIALS_DELETE_TOKEN_TITLE: "Удалить бота из плагина?",
+    CREDENTIALS_DELETE_TOKEN_MSG: "Вы уверены, что хотите удалить «{name}» из плагина? Пресеты, использующие его, потеряют токен",
+    CREDENTIALS_DELETE_TOKEN_BTN: "Да, удалить",
 
-Для пубикации заметок в Telegram необходимо настроить пресет.
-
-1. С помощью официального инструмента Telegram [@BotFather](https://t.me/BotFather) создайте свой личный бот, следуя инструкциям в приложении. Если вы планируете делать посты в группу или выкладывать заготовленные комментарии под постами, в настройках бота перейдите в меню "Bot Settings" и в секции "Groups and Channels" выключите опцию "Group Privacy".
-
-2. Скопируйте ключ API вашего бота в приложении и вставьте этот токен в соответствующее поле в настройках плагина.
-
-3. С помощью инструмента [@userinfobot](https://t.me/userinfobot) узнайте ID канала/группы, куда вы планируете выкладывать публикации. Вы также можете узнать ID своего аккаунта, если хотите использовать пресет для отправки сообщений себе (бот будет отравлять вам личные сообщения — не забудьте перед этим начать переписку с ботом).
-
-4. Скопируйте ID целевого канала/группы и вставьте его в соответствующее поле в настройках плагина. Альтернативно, если постинг делается в *публичный* канал, вы можете вставить это поле ссылку на канал в формате \`@channel_name\`.
-
-5. Находясь в Telegram, добавьте созданного вами бота в целевой канал/группу и назначьте ему роль администратора. Дайте боту разрешение только на публикацию сообщений.
-
-Теперь вы сможете публиковать заметки в Telegram, используя имя вашего пресета через палитру команд или с помощью контекстного меню заметки.
-
-### Форматирование
-
-Поддерживаются все стандартные элементы форматирования Telegram, а также некоторые дополнительные:
-
-<table>
-  <thead>
-    <tr>
-      <th>Ввод в Obsidian</th>
-      <th>Результат в Telegram</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>**Полужирный**</code></td>
-      <td><strong>Полужирный</strong></td>
-    </tr>
-    <tr>
-      <td><code>*Курсив*</code></td>
-      <td><em>Курсив</em></td>
-    </tr>
-    <tr>
-      <td><code>&lt;u&gt;Подчёркивание&lt;/u&gt;</code></td>
-      <td><u>Подчёркивание</u></td>
-    </tr>
-    <tr>
-      <td><code>~~Зачёркивание~~</code></td>
-      <td><s>Зачёркивание</s></td>
-    </tr>
-    <tr>
-      <td><code>&lt;span class="tg-spoiler"&gt;Спойлер&lt;/span&gt;</code></td>
-      <td>Спойлер</td>
-    </tr>
-    <tr>
-      <td><code>\`Код в строке\`</code></td>
-      <td><code>Код в строке</code></td>
-    </tr>
-    <tr>
-      <td><code>[Ссылка](url)</code></td>
-      <td><a href="https://obsdian.md">Ссылка</a></td>
-    </tr>
-    <tr>
-      <td><code>&gt; Цитата</code></td>
-      <td><blockquote>Цитата</blockquote></td>
-    </tr>
-    <tr>
-      <td><codeblock>\`\`\`<br>Блок кода<br>\`\`\`</codeblock></td>
-      <td><pre><code>Блок кода</code></pre></td>
-    </tr>
-    <tr>
-      <td><code>- Список</code></td>
-      <td><ul><li>Список</li></ul></td>
-    </tr>
-    <tr>
-      <td><code># Заголовок</code></td>
-      <td><h5>Заголовок</h5></td>
-    </tr>
-    <tr>
-      <td><code>---</code> или <code>***</code> или <code>___</code></td>
-      <td>───</td>
-    </tr>
-  </tbody>
-</table>
-
-Кроме форматирования, которое будет отражено в посте в Telegram, вы можете использовать синтаксис комментариев \`<!-- скрытый текст -->\` или \`%% скрытый текст %%\`, чтобы добавлять в заметки информацию, которая не будет включена в содержание поста при его публикации.
-
-### Вложения
-
-Поддерживаются вложения в виде медиа, альбомов (групп медиа) и документов. Чтобы прикрепить файл к посту, используйте синтаксис любой из стандартных опций встраивания в Obsidian:
-
-\`![[файл-какой-то-книги.pdf]]\`
-
-\`![](файл-какой-то-картинки.jpg)\`
-
-\`!(файл-какого-то-видео.mp4)[]\`
-
-Также, вы можете встраивать внешние файлы из интернета:
-
-\`![](https://obsidian.md/картинка.png)\`
-
-Форматы, поддерживаемые на данный момент:
-
-| Расширение                                         | Тип вложения    |
-| -------------------------------------------------- | --------------- |
-| \`.jpg\`, \`.jpeg\`, \`.png\`, \`.webp\`           | Фото / Альбом   |
-| \`.gif\`                                           | Анимация        |
-| \`.mp4\`, \`.mov\`, \`.avi\`, \`.mkv\`, \`.webm\`  | Видео / Альбом  |
-| \`.pdf\`                                           | Документ        |
-
-### Комментарии
-
-Вы можете заготовить один или несколько комментариев для вашего поста, которые появятся в обсуждении сразу после его публикации. Для использования этой опции:
-
-1. В настройках плагина включите функцию "Считать .md-вложения комментариями к посту".
-
-2. Если комментарий к посту будет опубликован на канале, то к каналу должен быть привязан чат с обсуждениями, а бот должен быть добавлен в этот чат с правами администратора. Если комментарий к посту будет опубликован в группе, то он отобразится как обычный ответ на сообщение.
-
-3. Чтобы заготовить комментарий к посту, используйте синтаксис встраивания \`![[файл-комментария]]\`. Только файлы с расширением .md считаются комментариями.
-
-Обратите внимание, что комментарии публикуются с небольшой задержкой.
-
-### Расширенные настройки публикации
-
-Вы можете вызывать окно расширенных настроек публикации через палитру команд (\`Ctrl + P\`), введя "Publish to Telegram: Опубликовать с расширенными настройками". В этом окне настроек вы можете:
-
-* Сделать пост сразу в несколько каналов/групп.
-* Сдлеать пост с уведомлением без звука.
-* Сделать пост с прикреплёнными медиа под текстом сообщения.
-* Отредактировать уже существующий пост. Ссылки на посты хранятся в свойстве \`telegram_links\`, которое заполняется автоматически если включена соответствующая функция в настройках, а также его можно создать и заполнить вручную.
-
-### Лимиты
-
-Стандартные лимиты для постов в Telegram применяются к лимитам на количество символов на пост, лимитам по размерам прикреплённых файлов на пост, и т.д. Больше об этом: [https://limits.tginfo.me/](https://limits.tginfo.me/)
-`,
 };
