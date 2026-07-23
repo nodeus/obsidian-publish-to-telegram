@@ -4,7 +4,8 @@
 
 import { App, TFile, Notice, requestUrl } from "obsidian";
 import { TelegramChannel, TelegramSettings } from "./types";
-import { mdToBotApiHtml, obsidianToRichMarkdown, isRichEmbeddableUrl } from "./markdown";
+import { mdToBotApiHtml, obsidianToRichMarkdown, isRichEmbeddableUrl, stripComments } from "./markdown";
+import { parseSplitPosts, findPostContentForLink, hasSplitMarkers } from "./split";
 import { t } from "../lang/helpers";
 
 // ─── Internal types ───────────────────────────────────────────────────────────
@@ -19,12 +20,16 @@ interface MediaFile {
     name: string;
     extension: string;
     isLocal: boolean;   // true for vault files, false for remote HTTP(S) media
+    url?: string;       // set for remote media: the HTTP(S) source, passed to the Bot API as-is
     getBlob: () => Promise<Blob>;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const VIDEO_EXTS = new Set(["mp4", "mov", "avi", "mkv", "webm"]);
+// Telegram media groups (albums) hold at most 10 items; more than that splits across
+// messages, which the classic-post single-message guard treats as unpostable.
+const ALBUM_LIMIT = 10;
 const SUPPORTED_MEDIA_EXTS = new Set(["jpg", "jpeg", "png", "gif", "webp", "pdf", ...VIDEO_EXTS]);
 
 // ─── Frontmatter extraction ───────────────────────────────────────────────────
@@ -32,36 +37,6 @@ const SUPPORTED_MEDIA_EXTS = new Set(["jpg", "jpeg", "png", "gif", "webp", "pdf"
 function extractFrontmatter(content: string): { body: string } {
     const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
     return { body: match ? content.slice(match[0].length) : content };
-}
-
-// ─── Post marker extraction ──────────────────────────────────────────────────
-
-function extractMarkerContent(body: string, startMarker: string, endMarker: string): string {
-    const hasStart = !!startMarker;
-    const hasEnd = !!endMarker;
-
-    if (!hasStart && !hasEnd) return body;
-
-    const startIdx = hasStart ? body.indexOf(startMarker) : -1;
-    const endIdx = hasEnd ? body.indexOf(endMarker, startIdx !== -1 ? startIdx + startMarker.length : 0) : -1;
-
-    if (startIdx !== -1 && endIdx !== -1 && startIdx < endIdx) {
-        return body.slice(startIdx + startMarker.length, endIdx);
-    }
-    if (startIdx !== -1 && endIdx === -1) {
-        return body.slice(startIdx + startMarker.length);
-    }
-    if (startIdx === -1 && endIdx !== -1) {
-        return body.slice(0, endIdx);
-    }
-    return body;
-}
-
-// ─── Split helpers ────────────────────────────────────────────────────────────
-
-function splitBodyByMarkers(body: string): string[] {
-    const marker = /^[ \t]*(?:%%\s*\\split\s*%%|<!--\s*\\split\s*-->)[ \t]*$/gm;
-    return body.split(marker).map(p => p.trim()).filter(p => p.length > 0);
 }
 
 // Strips HTML tags to recover the visible text. A single pass of /<[^>]+>/g can leave
@@ -80,6 +55,9 @@ function stripHtmlTags(input: string): string {
 
 function buildBotPostLink(chatId: string, messageId: number): string {
     if (chatId.startsWith("@")) return `https://t.me/${chatId.slice(1)}/${messageId}`;
+    // Basic (legacy) groups are marked "-<id>" (no -100 prefix); stripping only "-100" keeps
+    // their leading "-" so the /c/-<id> link round-trips through parseLinkComponents when a
+    // post is later edited. See buildPostLinkFromChatId in telegram.ts for the full rationale.
     const channelId = String(chatId).replace(/^-100/, "");
     return `https://t.me/c/${channelId}/${messageId}`;
 }
@@ -94,7 +72,10 @@ function resolveChatId(value: string): string {
 
 // ─── Media collection ─────────────────────────────────────────────────────────
 
-function collectBotMedia(app: App, body: string, sourceFile: TFile): { attachments: MediaFile[]; mdEmbeds: TFile[] } {
+function collectBotMedia(app: App, body: string, sourceFile: TFile, postAsRich = false): { attachments: MediaFile[]; mdEmbeds: TFile[] } {
+    // Ignore embeds inside commented-out regions so a commented-out attachment or pre-written
+    // comment (embedded note) is not collected — and therefore not posted.
+    const scanBody = stripComments(body);
     const wikilinkRegex = /!\[\[([^\]|#]+?)(?:[|#][^\]]*)?\]\]/g;
     const mdLinkRegex = /!\[[^\]]*\]\(([^)]+)\)/g;
     const reverseMdLinkRegex = /!\(([^)]+)\)\[[^\]]*\]/g;
@@ -107,10 +88,11 @@ function collectBotMedia(app: App, body: string, sourceFile: TFile): { attachmen
         let cleanPath = rawPath.split(/\s+"/)[0].split(/[?#]/)[0].trim();
 
         if (/^https?:\/\//i.test(cleanPath)) {
-            // Rich-embeddable HTTP(S) media (images/video/audio/gif) is carried inside
-            // the Rich Markdown as a media block, so it must NOT also be uploaded here —
-            // that would double-send it. Non-rich remote files (e.g. PDFs) still upload.
-            if (isRichEmbeddableUrl(cleanPath)) return;
+            // In the Rich Markdown path, rich-embeddable HTTP(S) media (images/video/audio/
+            // gif) is carried inside the markdown as a media block, so it must NOT also be
+            // sent here — that would double-send it. In the classic path there's no such
+            // block, so it's sent as a normal attachment (by URL — see the send helpers).
+            if (postAsRich && isRichEmbeddableUrl(cleanPath)) return;
             if (!seen.has(cleanPath)) {
                 seen.add(cleanPath);
                 const ext = cleanPath.split('.').pop()?.toLowerCase() || "";
@@ -119,6 +101,7 @@ function collectBotMedia(app: App, body: string, sourceFile: TFile): { attachmen
                         name: cleanPath.split('/').pop() || `media.${ext}`,
                         extension: ext,
                         isLocal: false,
+                        url: cleanPath,
                         getBlob: async () => {
                             const response = await requestUrl({ url: cleanPath });
                             return new Blob([response.arrayBuffer]);
@@ -148,9 +131,9 @@ function collectBotMedia(app: App, body: string, sourceFile: TFile): { attachmen
     };
 
     let m: RegExpExecArray | null;
-    while ((m = wikilinkRegex.exec(body)) !== null) processLinkpath(m[1]);
-    while ((m = mdLinkRegex.exec(body)) !== null) processLinkpath(m[1]);
-    while ((m = reverseMdLinkRegex.exec(body)) !== null) processLinkpath(m[1]);
+    while ((m = wikilinkRegex.exec(scanBody)) !== null) processLinkpath(m[1]);
+    while ((m = mdLinkRegex.exec(scanBody)) !== null) processLinkpath(m[1]);
+    while ((m = reverseMdLinkRegex.exec(scanBody)) !== null) processLinkpath(m[1]);
 
     return { attachments, mdEmbeds };
 }
@@ -250,10 +233,18 @@ async function sendRichOrClassicText(token: string, chatId: string, markdown: st
     return await sendTextBot(token, chatId, html, silent, topicId);
 }
 
+// Appends a single-media field to a Bot API form. Remote media is passed as its URL so
+// Telegram fetches it server-side (no download + re-upload); local media is uploaded as
+// multipart file bytes.
+async function appendMediaField(form: FormData, field: string, file: MediaFile): Promise<void> {
+    if (file.url) form.append(field, file.url);
+    else form.append(field, await file.getBlob(), file.name);
+}
+
 async function sendPhotoBot(token: string, chatId: string, file: MediaFile, caption: string, silent: boolean, attachUnderText: boolean, topicId?: number): Promise<SendResult> {
     const form = new FormData();
     Object.entries(baseBody(chatId, silent, topicId)).forEach(([k, v]) => form.append(k, String(v)));
-    form.append("photo", await file.getBlob(), file.name);
+    await appendMediaField(form, "photo", file);
     if (caption) { form.append("caption", caption); form.append("parse_mode", "HTML"); }
     if (attachUnderText) form.append("show_caption_above_media", "true");
     const result = await callBotFetch(token, "sendPhoto", form) as { chat: { id: number; username?: string }; message_id: number };
@@ -263,7 +254,7 @@ async function sendPhotoBot(token: string, chatId: string, file: MediaFile, capt
 async function sendVideoBot(token: string, chatId: string, file: MediaFile, caption: string, silent: boolean, attachUnderText: boolean, topicId?: number): Promise<SendResult> {
     const form = new FormData();
     Object.entries(baseBody(chatId, silent, topicId)).forEach(([k, v]) => form.append(k, String(v)));
-    form.append("video", await file.getBlob(), file.name);
+    await appendMediaField(form, "video", file);
     if (caption) { form.append("caption", caption); form.append("parse_mode", "HTML"); }
     if (attachUnderText) form.append("show_caption_above_media", "true");
     const result = await callBotFetch(token, "sendVideo", form) as { chat: { id: number; username?: string }; message_id: number };
@@ -273,7 +264,7 @@ async function sendVideoBot(token: string, chatId: string, file: MediaFile, capt
 async function sendAnimationBot(token: string, chatId: string, file: MediaFile, caption: string, silent: boolean, attachUnderText: boolean, topicId?: number): Promise<SendResult> {
     const form = new FormData();
     Object.entries(baseBody(chatId, silent, topicId)).forEach(([k, v]) => form.append(k, String(v)));
-    form.append("animation", await file.getBlob(), file.name);
+    await appendMediaField(form, "animation", file);
     if (caption) { form.append("caption", caption); form.append("parse_mode", "HTML"); }
     if (attachUnderText) form.append("show_caption_above_media", "true");
     const result = await callBotFetch(token, "sendAnimation", form) as { chat: { id: number; username?: string }; message_id: number };
@@ -283,7 +274,7 @@ async function sendAnimationBot(token: string, chatId: string, file: MediaFile, 
 async function sendDocumentBot(token: string, chatId: string, file: MediaFile, caption: string, silent: boolean, attachUnderText: boolean, topicId?: number): Promise<SendResult> {
     const form = new FormData();
     Object.entries(baseBody(chatId, silent, topicId)).forEach(([k, v]) => form.append(k, String(v)));
-    form.append("document", await file.getBlob(), file.name);
+    await appendMediaField(form, "document", file);
     if (caption) { form.append("caption", caption); form.append("parse_mode", "HTML"); }
     if (attachUnderText) form.append("show_caption_above_media", "true");
     const result = await callBotFetch(token, "sendDocument", form) as { chat: { id: number; username?: string }; message_id: number };
@@ -295,14 +286,22 @@ async function sendMediaGroupBot(token: string, chatId: string, files: MediaFile
     Object.entries(baseBody(chatId, silent, topicId)).forEach(([k, v]) => form.append(k, String(v)));
 
     const mediaArray = await Promise.all(files.map(async (file, idx) => {
-        const attachName = `file${idx}`;
-        form.append(attachName, await file.getBlob(), file.name);
+        // Remote media is referenced by URL (Telegram fetches it); local media is uploaded
+        // as a multipart part and referenced via attach://.
+        let media: string;
+        if (file.url) {
+            media = file.url;
+        } else {
+            const attachName = `file${idx}`;
+            form.append(attachName, await file.getBlob(), file.name);
+            media = `attach://${attachName}`;
+        }
         const type = botMediaType(file.extension);
         // show_caption_above_media is only valid for photo/video items, not documents.
         const captionFields = idx === 0 && caption
             ? { caption, parse_mode: "HTML", ...(type === "document" ? {} : { show_caption_above_media: attachUnderText }) }
             : {};
-        return { type, media: `attach://${attachName}`, ...captionFields };
+        return { type, media, ...captionFields };
     }));
 
     form.append("media", JSON.stringify(mediaArray));
@@ -386,7 +385,7 @@ async function sendPartViaBotApi(
     // The "bot" method posts a regular (classic HTML) message; "bot + rich" posts a
     // Rich Message. Forcing empty markdown routes sendRichOrClassicText to the classic path.
     const postMarkdown = postAsRich ? richMarkdown : "";
-    const { attachments, mdEmbeds } = collectBotMedia(app, body, sourceFile);
+    const { attachments, mdEmbeds } = collectBotMedia(app, body, sourceFile, postAsRich);
 
     const photoAndVideoFiles = attachments.filter(f =>
         ["jpg", "jpeg", "png", "webp"].includes(f.extension) || VIDEO_EXTS.has(f.extension)
@@ -479,6 +478,14 @@ async function sendPartViaBotApi(
         }
     } else {
         // ── Classic HTML path ("bot") ────────────────────────────────────────────
+        // A classic post must be a single message; if the attachments would produce more
+        // than one, refuse rather than fragmenting the post. Separate messages come from:
+        // the photo+video album, each GIF (its own message — animations can't be grouped),
+        // and the document album (PDFs + .md); an album holds at most ALBUM_LIMIT items, so
+        // >10 of one kind splits too. (Photo+video alone is one album on the Bot API, unlike
+        // the User API, so it's allowed here.)
+        const messageCount = Math.ceil(photoAndVideoFiles.length / ALBUM_LIMIT) + gifFiles.length + Math.ceil(docFiles.length / ALBUM_LIMIT);
+        if (messageCount > 1) throw new Error("MIXED_MEDIA_CLASSIC");
         // All attachments carry the post text as the caption of the first message; a
         // caption over the Bot API limit is refused rather than truncated or split off.
         if (!hasUploadMedia) {
@@ -575,6 +582,40 @@ async function editRichMessageBot(token: string, chatId: string, messageId: numb
     }
 }
 
+// Edits a classic message to carry media (editMessageMedia). Used when a note gains an
+// attachment after the post was created, so adding e.g. a photo on edit actually shows it
+// instead of only updating the text. Local media is uploaded as a multipart part and
+// referenced via attach://; remote media is passed by URL. The note text rides as the
+// media caption. Note: the Bot API can only *replace* media on a message that already has
+// media of a compatible kind — Telegram rejects turning a pure-text message into a media
+// message, and that error is surfaced to the caller rather than swallowed.
+async function editMessageMediaBot(token: string, chatId: string, messageId: number, file: MediaFile, caption: string, attachUnderText: boolean): Promise<void> {
+    const form = new FormData();
+    form.append("chat_id", chatId);
+    form.append("message_id", String(messageId));
+
+    const type = file.extension === "gif" ? "animation" : botMediaType(file.extension);
+    const inputMedia: Record<string, unknown> = { type, media: "" };
+    if (caption) { inputMedia.caption = caption; inputMedia.parse_mode = "HTML"; }
+    // show_caption_above_media is only valid for photo/video/animation, not documents.
+    if (caption && attachUnderText && type !== "document") inputMedia.show_caption_above_media = true;
+
+    if (file.url) {
+        inputMedia.media = file.url;
+    } else {
+        form.append("file0", await file.getBlob(), file.name);
+        inputMedia.media = "attach://file0";
+    }
+    form.append("media", JSON.stringify(inputMedia));
+
+    try {
+        await callBotFetch(token, "editMessageMedia", form);
+    } catch (err) {
+        if (isNotModifiedError(err)) return;
+        throw err;
+    }
+}
+
 // Edits comments that were published via the Bot API, in place — the bot counterpart
 // to editNoteCommentsOnly. Each stored comment is matched to an embedded .md file by
 // order (offset by embedOffset). asRich edits as a Rich Message ("bot + rich" method),
@@ -591,7 +632,7 @@ export async function editNoteCommentsViaBotApi(
 ): Promise<{ errors: Error[] }> {
     const content = await app.vault.read(file);
     const { body } = extractFrontmatter(content);
-    const { mdEmbeds } = collectBotMedia(app, body, file);
+    const { mdEmbeds } = collectBotMedia(app, body, file, asRich);
 
     if (comments.length === 0 || mdEmbeds.length === 0) return { errors: [] };
 
@@ -633,7 +674,7 @@ export async function sendNoteViaBotApi(
     updateLink?: string,
     postAsRich = false,
     commentsAsRich = false,
-): Promise<{ links: string[]; commentLinks: string[]; errors: Error[] }> {
+): Promise<{ links: string[]; commentLinks: string[]; errors: Error[]; postLinks: string[][] }> {
     const token = channel.botToken ?? "";
     if (!token) throw new Error(t.ERR_BOT_TOKEN_NOT_CONFIGURED);
 
@@ -644,58 +685,76 @@ export async function sendNoteViaBotApi(
     if (targets.length === 0) throw new Error(t.ERR_NO_CHAT_TARGETS);
 
     const content = await app.vault.read(file);
-    const { body: rawBody } = extractFrontmatter(content);
-
-    // Apply post markers (start/end extraction)
-    const startMarker = channel.postStartMarker || _settings.postStartMarker;
-    const endMarker = channel.postEndMarker || _settings.postEndMarker;
-    const body = extractMarkerContent(rawBody, startMarker, endMarker);
+    const { body } = extractFrontmatter(content);
 
     // ── Edit existing message ─────────────────────────────────────────────────
 
     if (updateLink && updateLink !== "none") {
         const msgIdMatch = updateLink.match(/\/(\d+)\/?$/);
         const messageId = msgIdMatch ? parseInt(msgIdMatch[1], 10) : null;
+        // When the note is split, edit from the specific part whose split marker records this
+        // link. If markers exist but none carries the link, there's nothing to map the edit to
+        // — surface it so the user adds the link to the intended split command. A note without
+        // any split markers edits from its whole body (legacy single-post note).
+        let editBody = body;
+        if (hasSplitMarkers(body)) {
+            const matched = findPostContentForLink(body, updateLink);
+            if (matched === null) throw new Error("SPLIT_LINK_NOT_FOUND");
+            editBody = matched;
+        }
         if (messageId) {
             // The edit follows the preset's *current* method: a "bot + rich" preset
             // re-publishes the edit as a Rich Message, a plain "bot" preset as HTML. The
             // user picks the style at edit time by choosing which method they edit with. A
             // failed rich edit is NOT downgraded to HTML — the error propagates instead.
-            const richMarkdown = postAsRich ? obsidianToRichMarkdown(body) : "";
-            const htmlContent = mdToBotApiHtml(body);
+            const richMarkdown = postAsRich ? obsidianToRichMarkdown(editBody) : "";
+            const htmlContent = mdToBotApiHtml(editBody);
+            // For the classic method, attach the note's media so adding e.g. a photo on edit
+            // actually shows up (via editMessageMedia). Only a single attachment can ride on
+            // an edit — an album can't be formed this way — so with 0 or >1 attachments we
+            // edit the text/caption only, the pre-existing behaviour. Rich messages carry
+            // their (web) media inside the markdown, so the rich edit needs nothing extra.
+            const { attachments } = postAsRich ? { attachments: [] as MediaFile[] } : collectBotMedia(app, editBody, file, false);
+            const singleMedia = attachments.length === 1 ? attachments[0] : null;
             for (const target of targets) {
                 const chatId = resolveChatId(target.id);
                 if (richMarkdown.length > 0) {
                     await editRichMessageBot(token, chatId, messageId, richMarkdown);
+                } else if (singleMedia) {
+                    await editMessageMediaBot(token, chatId, messageId, singleMedia, htmlContent, attachUnderText);
                 } else {
                     await editMessageBot(token, chatId, messageId, htmlContent);
                 }
             }
-            return { links: [updateLink], commentLinks: [], errors: [] };
+            return { links: [updateLink], commentLinks: [], errors: [], postLinks: [] };
         }
     }
 
     // ── Send all parts to all targets ─────────────────────────────────────────
 
-    const parts = splitBodyByMarkers(body);
-    const effectiveParts = parts.length > 0 ? parts : [body];
+    const posts = parseSplitPosts(body);
+    const effectiveParts = posts.length > 0 ? posts.map(p => p.content) : [body];
 
     const links: string[] = [];
     const commentLinks: string[] = [];
     const errors: Error[] = [];
+    // Published links per part (aligned to parseSplitPosts order), collecting every target's
+    // link for a given part so they can be recorded together in that part's split marker.
+    const postLinks: string[][] = effectiveParts.map(() => []);
 
     for (const target of targets) {
         const chatId = resolveChatId(target.id);
         const topicId = target.topicId;
 
-        for (const part of effectiveParts) {
+        for (let i = 0; i < effectiveParts.length; i++) {
             try {
                 const result = await sendPartViaBotApi(
-                    app, part, token, chatId, silent, attachUnderText,
+                    app, effectiveParts[i], token, chatId, silent, attachUnderText,
                     treatMdEmbedsAsComments, file, topicId, postAsRich, commentsAsRich,
                 );
                 if (result) {
                     links.push(result.link);
+                    postLinks[i].push(result.link);
                     if (result.commentLinks?.length) commentLinks.push(...result.commentLinks);
                 }
             } catch (err) {
@@ -704,5 +763,5 @@ export async function sendNoteViaBotApi(
         }
     }
 
-    return { links, commentLinks, errors };
+    return { links, commentLinks, errors, postLinks };
 }

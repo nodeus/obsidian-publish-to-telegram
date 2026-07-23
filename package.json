@@ -1,13 +1,12 @@
 {
   "name": "obsidian-publish-to-telegram",
-  "version": "4.0.0",
+  "version": "5.2.0",
   "description": "Allows you to post notes directly to Telegram channels, groups and personal messages with different presets and advanced publishing settings.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
-    "build:fork": "node esbuild.config.mjs production --fork",
-    "test": "esbuild tests/convert.test.ts --bundle --platform=node --format=cjs --outfile=tests/.tmp/convert.test.cjs && node --test tests/.tmp/convert.test.cjs",
+    "test": "esbuild tests/*.test.ts --bundle --platform=node --format=cjs --outdir=tests/.tmp --out-extension:.js=.cjs && node --test tests/.tmp/convert.test.cjs tests/.tmp/util.test.cjs tests/.tmp/split.test.cjs",
     "lint": "eslint ."
   },
   "keywords": [],
@@ -17,12 +16,15 @@
   "devDependencies": {
     "esbuild": "^0.28.1",
     "eslint": "^9.39.4",
-    "eslint-plugin-obsidianmd": "^0.3.0",
+    "eslint-plugin-obsidianmd": "^0.4.1",
     "obsidian": "^1.13.1",
     "typescript": "^5.4.5",
     "typescript-eslint": "^8.60.1"
   },
   "dependencies": {
+    "@mtcute/html-parser": "^0.31.0",
+    "@mtcute/wasm": "^0.31.0",
+    "@mtcute/web": "^0.31.0",
     "@types/qrcode": "^1.5.6",
     "assert": "^2.1.0",
     "buffer": "^6.0.3",
@@ -34,7 +36,6 @@
     "process": "^0.11.10",
     "qrcode": "^1.5.4",
     "stream-browserify": "^3.0.0",
-    "telegram": "^2.26.22",
     "util": "^0.12.5",
     "vm-browserify": "^1.1.2"
   }

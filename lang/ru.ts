@@ -17,6 +17,7 @@ export default {
     AUTH_SEND_CODE_BTN: "Отправить код",
     AUTH_PHONE_NOTE: "*Номер, привязанный к аккаунту Telegram, с которого будут делаться публикации",
     AUTH_PHONE_USE_QR: "Войти по QR-коду",
+    AUTH_RECONNECTED: "Аккаунт уже был авторизован, сессия обновлена",
     AUTH_QR_TITLE: "Войти по QR-коду",
     AUTH_QR_NOTE: "Откройте Telegram на телефоне → Настройки → Устройства → Подключить устройство и отсканируйте код.",
     AUTH_QR_USE_PHONE: "Войти по номеру телефона",
@@ -41,9 +42,10 @@ export default {
     SETTING_ADD_CHANNEL_NAME: "Создание и использование пресетов",
     SETTING_ADD_CHANNEL_DESC: `Настоятельно рекомендуем внимательно ознакомиться с руководством пользователя, в нём детально описаны все функции плагина и поддерживаемые опции форматирования. Ключевые отличия способов публикации:
 
-1. Аккаунт может постить с использованием функций Telegram Premium, но не может постить rich-text сообщения.
-2. Боты могут постить rich-text сообщения, но не могут постить с использованием функций Telegram Premium.
-3. Опционально, боты могут постить сообщения без использования rich-text форматирования`,
+1. "Аккаунт" постит с обычным форматированием и позволяет использовать функции Telegram Premium.
+2. "Аккаунт + rich-text" постит с расширенным форматированием, но требует наличия Telegram Premium.
+3. "Бот" постит с обычным форматированием, но не может использовать функции Telegram Premium.
+4. "Бот + rich-text" не требует Telegram Premium, но не позволяет прикреплять локальные файлы.`,
     SETTING_OPEN_USERINFOBOT: "Открыть @userinfobot",
     SETTING_OPEN_BOTFATHER: "Открыть @BotFather",
     SETTING_FORMATTING_HELP: "Руководство пользователя",
@@ -53,6 +55,7 @@ export default {
     SETTING_SECONDARY_NAME: "Использовать дополнительные способы публикации",
     SETTING_SECONDARY_DESC: "Дополнительные способы публикации можно использовать через расширенные настройки публикации",
     METHOD_ACCOUNT: "Аккаунт",
+    METHOD_ACCOUNT_RICH: "Аккаунт + rich-text",
     METHOD_BOT: "Бот",
     METHOD_BOT_RICH: "Бот + rich-text",
     SETTING_BOT_TOKEN_NAME: "Введите токен бота",
@@ -125,20 +128,42 @@ export default {
     NOTICE_SCHEDULED_LINK_FAILED: 'Не удалось получить ссылку на запланированный пост «{title}»',
     NOTICE_ERR_CONFIG: "Ошибка: Выберите хотя бы один пресет.",
     NOTICE_ERR_SEND: "Ошибка отправки: ",
-    NOTICE_ERR_TOO_LONG_TEXT: "Ошибка: Данный метод публикации поддерживает текст менее 4097 символов.",
-    NOTICE_ERR_TOO_LONG_CAPTION: "Ошибка: Данный метод публикации поддерживает текст с вложениями менее 1025 симловов.",
-    NOTICE_ERR_RICH_LOCAL_MEDIA: "Ошибка: Rich-text сообщения поддерживают только веб-медиа, локальные вложения нельзя отправить методом «бот + rich».",
+    NOTICE_ERR_TOO_LONG_TEXT: "Ошибка: Данный метод публикации поддерживает текст не более 4096 символов.",
+    NOTICE_ERR_TOO_LONG_CAPTION: "Ошибка: Данный метод публикации поддерживает текст с вложениями не более 1024 символов.",
+    NOTICE_ERR_RICH_LOCAL_MEDIA: "Ошибка: Данный метод публикации поддерживает только веб-вложения. Локальные вложения не поддерживаются.",
+    NOTICE_ERR_RICH_LOCAL_DOC: "Ошибка: Локальные документы нельзя прикреплять к rich-text сообщениям. Отправьте их классическим методом или удалите.",
+    NOTICE_ERR_MIXED_MEDIA: "Ошибка: Прикреплённое сочетание вложений нельзя отправить выбранным методом. Используйте rich-text метод или отправьте их по отдельности.",
+    NOTICE_ERR_SPLIT_LINK_NOT_FOUND: "Ошибка: Эта ссылка не указана ни в одной команде разделения. Добавьте её в нужную команду `%% \\split %%`, чтобы плагин знал, какую часть редактировать.",
+    NOTICE_ERR_ACCOUNT_RICH_PREMIUM: "Ошибка: Для отправки rich-text сообщений от имени аккаунта требуется Telegram Premium на этом аккаунте.",
     NOTICE_ERR_NOT_AUTHENTICATED: "Ошибка: Перед публикацией авторизуйтесь в Telegram в настройках плагина.",
     NOTICE_ERR_NOT_MODIFIED: "Нечего обновлять: содержимое не изменилось.",
     NOTICE_COMMENT_DISCUSSION_NOT_FOUND: "Не удалось найти сообщение в обсуждении для комментирования.",
     NOTICE_COMMENT_FAILED: "Ошибка комментария: {error}",
     ERR_MEDIA_PREPARE_FAILED: "Не удалось подготовить медиа к отправке",
-    ERR_BOT_TOKEN_NOT_CONFIGURED: "Для этого пресета не настроен бот, выберите бот для публикации",
-    ERR_NO_CHAT_TARGETS: "Для этого пресета не настроены целевые чаты, выберите чаты в поиске или введите @username или ID вручную.",
+    ERR_BOT_TOKEN_NOT_CONFIGURED: "Для этого пресета не настроен бот. Выберите бот для публикации",
+    ERR_NO_CHAT_TARGETS: "Для этого пресета не настроены целевые чаты. Выберите чаты в поиске или введите @username или ID вручную.",
     AUTH_SUCCESS: "Успешная авторизация",
     AUTH_ERROR: "Ошибка авторизации",
     MULTI_PRESET_NO_SELECTION: "Выберите пресет",
     MULTI_PRESET_UPDATE_NO_MATCH_NOTICE: "Не удалось определить источник ссылки!",
+
+    // ─── Editor context menu ──────────────────────────────────────────────────────
+    MENU_INSERT_SPLIT: "Вставить команду разделения постов",
+    MENU_RICH_FORMATTING: "Rich-text форматирование",
+    MENU_FMT_ACCORDION: "Аккордеон",
+    MENU_FMT_CENTERED_QUOTE: "Цитата по центру",
+    MENU_FMT_CENTERED_QUOTE_AUTHOR: "Цитата по центру с автором",
+    MENU_FMT_EMAIL_LINK: "Ссылка на почту",
+    MENU_FMT_REFERENCE_LINK: "Ссылка на сноску",
+    MENU_FMT_REFERENCE_TEXT: "Текст сноски",
+    MENU_FMT_FOOTER: "Нижний колонтитул",
+    MENU_FMT_SUPERSCRIPT: "Верхний индекс",
+    MENU_FMT_SUBSCRIPT: "Нижний индекс",
+    MENU_FMT_MATH: "Формула LaTeX",
+    MENU_FMT_CAPTIONED_MEDIA: "Медиа с подписью",
+    MENU_FMT_MAP: "Карта",
+    MENU_FMT_COLLAGE: "Коллаж",
+    MENU_FMT_SLIDESHOW: "Слайдшоу",
 
     // ─── Other ───────────────────────────────────────────────────────────────────
     MENU_TITLE: "Опубликовать в Telegram",

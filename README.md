@@ -2,13 +2,15 @@
 
 English | [Русский](https://github.com/pan4ratte/obsidian-publish-to-telegram/blob/main/README_RU.md)
 
-This plugin allows you to post notes directly to Telegram channels, groups and personal messages with different presets. Standard Telegram formatting, rich-text formatting for bots, as well as media and document attachments are supported. Advanced publishing settings allow you to schedule posts, edit posts and comments and more.
+This plugin allows you to post notes directly to Telegram channels, groups and personal messages with different presets. Standard Telegram formatting, rich-text formatting, as well as media and document attachments are supported. Advanced publishing settings allow you to schedule posts, edit posts and comments and more.
 
 <div align="center">
-  <img src="media/1-cover.png"width="100%" />
-  <img src="media/2-general.png"width="32%" />
-  <img src="media/3-presets.png"width="32%" />
-  <img src="media/4-advanced.png"width="32%" />
+  <img src="media/1-cover.png"width="100%" /> <img src="media/2-general.png"width="32%" /> <img src="media/3-presets.png"width="32%" /> <img src="media/4-advanced.png"width="32%" />
+</div>
+
+<div align="center">
+<br>
+ <picture><source media="(prefers-color-scheme: dark)" srcset="https://www.shieldcn.dev/github/release/pan4ratte/obsidian-publish-to-telegram.svg?size=sm&amp;mode=dark&amp;variant=outline"><img alt="Release" src="https://www.shieldcn.dev/github/release/pan4ratte/obsidian-publish-to-telegram.svg?size=sm&amp;mode=light&amp;variant=outline"></picture> <a href="https://github.com/pan4ratte/obsidian-publish-to-telegram/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/pan4ratte/obsidian-publish-to-telegram/downloads.svg?variant=outline&amp;mode=dark"><img alt="badge" src="https://shieldcn.dev/github/pan4ratte/obsidian-publish-to-telegram/downloads.svg?variant=outline&amp;mode=light"></picture></a> <a href="https://mtcute.dev/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/built%20on-mtcute.svg?variant=outline&amp;logo=data%3Aimage%2Fsvg%2Bxml%2C%3Csvg+xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27+viewBox%3D%270+0+24+24%27%3E%3Cpath+fill%3D%27%2523de6fbe%27+d%3D%27M18+1.6a3.6+3.6+0+0+1+1.3+5l-1+1.8h2.1a3.6+3.6+0+0+1+0+7.2h-2.2l1.1+1.9a3.6+3.6+0+1+1-6.2+3.6L4.7+6.5A3.6+3.6+0+0+1+10.9+3L12+4.8l1-1.9a3.6+3.6+0+0+1+5-1.3%27%2F%3E%3Cpath+fill%3D%27%2523f69ddc%27+d%3D%27M15.1+13.8a3.6+3.6+0+0+0-3.3-5.4H3.6a3.6+3.6+0+0+0+0+7.2h2.2l-1.1+1.9a3.6+3.6+0+0+0+6.2+3.6z%27%2F%3E%3C%2Fsvg%3E&amp;logoColor=de6fbe&amp;mode=dark"><img alt="badge" src="https://shieldcn.dev/badge/built%20on-mtcute.svg?variant=outline&amp;logo=data%3Aimage%2Fsvg%2Bxml%2C%3Csvg+xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27+viewBox%3D%270+0+24+24%27%3E%3Cpath+fill%3D%27%2523de6fbe%27+d%3D%27M18+1.6a3.6+3.6+0+0+1+1.3+5l-1+1.8h2.1a3.6+3.6+0+0+1+0+7.2h-2.2l1.1+1.9a3.6+3.6+0+1+1-6.2+3.6L4.7+6.5A3.6+3.6+0+0+1+10.9+3L12+4.8l1-1.9a3.6+3.6+0+0+1+5-1.3%27%2F%3E%3Cpath+fill%3D%27%2523f69ddc%27+d%3D%27M15.1+13.8a3.6+3.6+0+0+0-3.3-5.4H3.6a3.6+3.6+0+0+0+0+7.2h2.2l-1.1+1.9a3.6+3.6+0+0+0+6.2+3.6z%27%2F%3E%3C%2Fsvg%3E&amp;logoColor=de6fbe&amp;mode=light"></picture></a>
 </div>
 
 
@@ -17,8 +19,8 @@ This plugin allows you to post notes directly to Telegram channels, groups and p
 1. Create presets to post to different channels, groups, forum topics and personal messages:
 
     * A preset can hold multiple target chats at once.
-    * Three optional publication methods: by account, bot or bot with rich-text formatting.
-    * Search field, that loads chat list if authorization is complete and account is picked.
+    * Four optional publication methods: by account, by account with rich-text formatting, by bot, or by bot with rich-text formatting. Each method has its own features and limitations.
+    * Search field that loads the chat list if authorization is complete and an account is picked.
     * Option to enter target chat `@username` or `ID` manually.
 
 2. Post in different ways: with hotkeys, command palette and context menus, as well as through advanced publishing settings menu.
@@ -31,17 +33,19 @@ This plugin allows you to post notes directly to Telegram channels, groups and p
     * Schedule the publication.
     * Edit already existing posts or pre-written comments.
 
-4. Photo, video, album and document attachments.
+4. Photo, video, audio, album and document attachments.
 
 5. Publish pre-written commentaries to the post discussion (or as replies to the message if it was posted in a group or sent to a user).
 
-6. Set up a default preset to post quickly with it or use command palette or hotkeys.
+6. Set up a default preset to post quickly with it.
 
 7. Option to enable automatic posts and comments links saving to the note's properties.   
 
 8. Publish multiple posts in a row from a single note using a special command that splits the note's text into separate posts.
 
-9. Detailed user guide in the plugin settings with detailed description of all features and supported formatting options.
+9. Insert `\split` markers and rich-text formatting elements straight from the note's editor context menu.
+
+10. Detailed user guide in the plugin settings with detailed description of all features and supported formatting options.
 
 
 ## Installation
@@ -75,7 +79,7 @@ To post notes to Telegram, you need to set up a preset. When creating a preset, 
 
 **Important aspects of this publishing method:**
 
-* Posting as an account allows you to use Telegram Premium features, but does not allow rich-text formatting due to Telegram’s restrictions.
+* Posting as an account lets you use Telegram Premium features. Since July 2026 it can also post rich-text messages — choose the “Account + rich text” method — but that specifically *requires Telegram Premium* on the account (Telegram’s restriction). The plain “Account” method needs no Premium.
 
 * The plugin supports logging into multiple accounts.
 
@@ -85,7 +89,7 @@ To post notes to Telegram, you need to set up a preset. When creating a preset, 
 
 1. In the plugin settings, click the “Log In” button and sign in to your account. You can authorize using a phone number or a QR code. Your sessions are stored locally in encrypted form in your Obsidian Keychain.
 
-2. Create a new preset, and under “Select primary publishing method,” choose “Account.”
+2. Create a new preset, and under “Select primary publishing method,” choose “Account” or “Account + rich text.”
 
 3. In the option that appears, select one of your authorized accounts.
 
@@ -222,7 +226,17 @@ You can configure custom markers globally in the plugin settings, or override th
 
 ### 3.3 Splitting the note into multiple posts
 
-You can also use the special command `<!-- \split -->` or `%% \split %%` to split the text of your note into separate posts. If you use this command, the plugin will publish all posts at the same time. Attachments (see below), including pre-written comments, must appear before the special command that marks the end of the post.
+You can also use the special command `<!-- \split -->` or `%% \split %%` to split the text of your note into separate posts. How the feature works:
+
+* When you use the command, the plugin publishes all posts at the same time.
+
+* Attachments (see below), including pre-written comments, must be placed *before the split command*, which marks the *end* of the post.
+
+* After a split note is published, if link saving to the note's properties is enabled in the settings, the link to each post is written inside its `\split` command — for example `%% \split t.me/channel/123 %%`. If the last post has no command, one is added automatically.
+
+* When you republish the same note, the new links are written too — for example `%% \split t.me/channel/1 | t.me/channel/2 %%`. When editing posts, the plugin relies on these links.
+
+* You can insert the `%% \split %%` command into the text with the **Insert post split marker** command in the note's editor context menu.
 
 ### 3.3 Attachments
 
@@ -247,9 +261,13 @@ Currently supported formats:
 | `.mp4`, `.mov`, `.avi`, `.mkv`, `.webm`            | Video / Album   |
 | `.pdf`, `.md`                                      | Document        |
 
+Audio files (`.mp3`, `.ogg`, `.m4a`, `.wav`, `.flac`) are supported only inside a rich-text message — see [Rich-text formatting](#4-rich-text-formatting) below.
+
+**One post per publish (classic methods).** The “Account” and “Bot” methods send your attachments as a single Telegram message — a photo/video album, or a document album. If your attachments can't fit in one message, the whole post is refused with an error (nothing is sent in fragments). This happens when you combine things Telegram can't group in one album (an album together with an animation/GIF or a document, or several GIFs), when an album would exceed 10 items, and — on the “Account” method only — when you mix photos and videos in the same album (the “Bot” method handles that combination). To publish such a set, use a rich-text method (which places everything in one rich message) or split the attachments across separate posts.
+
 ## 4. Rich-text formatting
 
-Rich-text formatting is available for posts made via the “Bot + rich text” method. Telegram’s Rich Markdown is compatible with GitHub-Flavored Markdown, so the plugin passes your note’s Markdown through almost verbatim: everything listed under [Standard formatting](#3-standard-formatting) is supported, and the elements below render natively instead of being simplified (for example, headings keep all six levels instead of collapsing to a single bold style).
+Rich-text formatting is available for posts made via the “Bot + rich text” and “Account + rich text” methods (the account method requires Telegram Premium). Telegram’s Rich Markdown is compatible with GitHub-Flavored Markdown, so the plugin passes your note’s Markdown through almost verbatim: everything listed under [Standard formatting](#3-standard-formatting) is supported, and the elements below render natively instead of being simplified (for example, headings keep all six levels instead of collapsing to a single bold style).
 
 <table>
   <thead>
@@ -338,47 +356,47 @@ Because Rich Markdown may contain arbitrary HTML, you can also write Telegram’
 
 | Tag(s) | Meaning |
 | --- | --- |
-| `<b>`, `<strong>` | Bold |
-| `<i>`, `<em>` | Italic |
-| `<u>`, `<ins>` | Underline |
-| `<s>`, `<strike>`, `<del>` | Strikethrough |
-| `<code>` | Inline fixed-width code |
-| `<mark>` | Highlight (marked text) |
-| `<sub>` | Subscript |
-| `<sup>` | Superscript |
-| `<tg-spoiler>` | Spoiler |
-| `<tg-emoji emoji-id="…">` | Custom emoji |
-| `<tg-time unix="…" format="…">` | Formatted date-time entity |
-| `<tg-math>` | Inline LaTeX formula |
+| `<b></b>`, `<strong></strong>` | Bold |
+| `<i></i>`, `<em></em>` | Italic |
+| `<u></u>`, `<ins></ins>` | Underline |
+| `<s></s>`, `<strike></strike>`, `<del></del>` | Strikethrough |
+| `<code></code>` | Inline fixed-width code |
+| `<mark></mark>` | Highlight (marked text) |
+| `<sub></sub>` | Subscript |
+| `<sup></sup>` | Superscript |
+| `<tg-spoiler></tg-spoiler>` | Spoiler |
+| `<tg-emoji emoji-id="…"></tg-emoji>` | Custom emoji |
+| `<tg-time unix="…" format="…"></tg-time>` | Formatted date-time entity |
+| `<tg-math></tg-math>` | Inline LaTeX formula |
 
 **Links, anchors & references**
 
 | Tag | Meaning |
 | --- | --- |
-| `<a href="https://…">` | Inline URL |
-| `<a href="mailto:…">` | E-mail link |
-| `<a href="tel:…">` | Phone-number link |
-| `<a href="tg://user?id=…">` | Inline user mention |
+| `<a href="https://…"></a>` | Inline URL |
+| `<a href="mailto:…"></a>` | E-mail link |
+| `<a href="tel:…"></a>` | Phone-number link |
+| `<a href="tg://user?id=…"></a>` | Inline user mention |
 | `<a name="…"></a>` | Anchor target |
-| `<a href="#…">` | In-document link to an anchor or reference |
-| `<tg-reference name="…">` | Referenced text, linked to with `<a href="#…">` |
+| `<a href="#…"></a>` | In-document link to an anchor or reference |
+| `<tg-reference name="…"></tg-reference>` | Referenced text, linked to with `<a href="#…"></a>` |
 
 **Block elements**
 
 | Tag | Meaning |
 | --- | --- |
-| `<h1>` … `<h6>` | Headings (six sizes) |
-| `<p>` | Paragraph |
-| `<pre>` | Preformatted code block |
-| `<pre><code class="language-…">` | Code block with syntax highlighting for the named language |
-| `<blockquote>` (with `<cite>`) | Block quotation, optional credit |
-| `<aside>` (with `<cite>`) | Pull quote (centered), optional credit |
-| `<footer>` | Footer text |
+| `<h1></h1>` … `<h6></h6>` | Headings (six sizes) |
+| `<p></p>` | Paragraph |
+| `<pre></pre>` | Preformatted code block |
+| `<pre><code class="language-…"></code></pre>` | Code block with syntax highlighting for the named language |
+| `<blockquote></blockquote>` (with `<cite></cite>`) | Block quotation, optional credit |
+| `<aside></aside>` (with `<cite></cite>`) | Pull quote (centered), optional credit |
+| `<footer></footer>` | Footer text |
 | `<hr/>` | Divider |
-| `<ul><li>` | Unordered list |
-| `<ol><li>` | Ordered list — `<ol>` accepts `start`, `type` (`a`/`A`/`i`/`I`/`1`) and `reversed`; `<li>` accepts `value` and `type` |
-| `<details>` (with `<summary>`) | Collapsible block — add `open` to expand it by default |
-| `<tg-math-block>` | LaTeX formula block |
+| `<ul><li></li></ul>` | Unordered list |
+| `<ol><li></li></ol>` | Ordered list — `<ol>` accepts `start`, `type` (`a`/`A`/`i`/`I`/`1`) and `reversed`; `<li>` accepts `value` and `type` |
+| `<details></details>` (with `<summary></summary>`) | Collapsible block — add `open` to expand it by default |
+| `<tg-math-block></tg-math-block>` | LaTeX formula block |
 
 **Media** (HTTP(S) URLs only)
 
@@ -387,18 +405,18 @@ Because Rich Markdown may contain arbitrary HTML, you can also write Telegram’
 | `<img src="…">` | Photo |
 | `<video src="…">` | Video, or animation for a `.gif` source |
 | `<audio src="…">` | Audio file or voice note |
-| `<figure>` + `<figcaption>` (with `<cite>`) | Captioned media; add the `tg-spoiler` attribute on the media element to cover it with a spoiler |
+| `<figure></figure>` + `<figcaption></figcaption>` (with `<cite></cite>`) | Captioned media; add the `tg-spoiler` attribute on the media element to cover it with a spoiler |
 | `<tg-map lat="…" long="…" zoom="…"/>` | Map block |
-| `<tg-collage>` | Media collage |
-| `<tg-slideshow>` | Media slideshow |
+| `<tg-collage></tg-collage>` | Media collage |
+| `<tg-slideshow></tg-slideshow>` | Media slideshow |
 
 **Tables**
 
 | Tag | Meaning |
 | --- | --- |
-| `<table>` | Table — accepts `bordered` and `striped` |
-| `<caption>` | Table caption |
-| `<tr>`, `<th>`, `<td>` | Rows, header cells and data cells |
+| `<table></table>` | Table — accepts `bordered` and `striped` |
+| `<caption></caption>` | Table caption |
+| `<tr></tr>`, `<th></th>`, `<td></td>` | Rows, header cells and data cells |
 | Cell attributes | `colspan`, `rowspan`, `align` (`left`/`center`/`right`), `valign` (`top`/`middle`/`bottom`) |
 
 **HTML entities**
@@ -408,7 +426,12 @@ Because Rich Markdown may contain arbitrary HTML, you can also write Telegram’
 
 **Note:**
 
-* Inline media must be an **HTTP(S) web link** — local attachments can’t be embedded inside a rich-text message (use the “Bot” or “Account” method, or a web URL). Local files attached to a “Bot + rich text” post are rejected with an error.
+* In a **”Bot + rich text”** post, inline media must be an *HTTP(S) web link* — the Bot API can’t upload a local file into a rich message, so a local attachment is rejected with an error (attach it with the classic “Bot” method, or use a web URL).
+* An **”Account + rich text”** post can embed *local* media too: photos, videos, GIFs and audio (`.mp3`, `.ogg`, `.m4a`, `.wav`, `.flac`) are uploaded and shown inline, right where you embed them, alongside any web-link media. Only local *documents* (e.g. `.pdf`, or `.md` embeds attached as files) can’t be embedded in a rich message.
+
+### 4.3 Inserting elements from the context menu
+
+You don't have to add this formatting by hand. Right-click in the note editor to open the "Rich-text formatting" submenu and choose an element to insert it into the text or to wrap the selected text.
 
 ## 5. Pre-written comments
 
@@ -438,13 +461,17 @@ You can open an advanced publishing settings window with command palette (`Ctrl 
 
 * Schedule the publication.
 
-* Edit already existing posts or pre-written comments. Links are stored in the `tg_posts` and `tg_comments` properties, that are filled automatically if the corresponding option is enabled in the settings. You can also create them and fill manually.
+* Edit already existing posts or pre-written comments. Links are stored in the `tg_posts` and `tg_comments` properties, that are filled automatically if the corresponding option is enabled in the settings. You can also create them and fill manually. A few things to know about editing:
+
+    * The post is always edited **in its original style** — a rich-text post stays rich and a classic post stays classic, regardless of which preset you edit it with (auto-detected for the “Account” methods). A post published in a forum topic can be edited too; when you pick its link, the topic’s name is shown next to the group/channel name.
+
+    * Editing a **rich-text** post can add *local* media as well — photos, videos, GIFs and audio are uploaded and appear inline, exactly as when publishing, even if the post was originally text-only. Local *documents* still can’t be embedded in a rich message (see the rich-text formatting section above).
 
 ## 7. Limits
 
 Standard Telegram posting limits apply to posts, sent via "Account" and "Bot" methods. A rich-text message may contain up to 32768 characters, 500 blocks, 16 levels of nesting, 50 media attachments, and 20 table columns. More about limits: [https://limits.tginfo.me/](https://limits.tginfo.me/)
 
-I also highly recommend my other plugin, [Advanced Word Count](https://community.obsidian.md/plugins/advanced-word-count), that allows you to create detailed presets for word counting in notes and offers significantly greater functionality, compared to the standard Obsidian word counter. This plugin can be easily configured to count characters exactly the same way Telegram does.
+I also highly recommend my other plugin, [Advanced Word Count](https://community.obsidian.md/plugins/advanced-word-count), that allows you to create detailed presets for word counting in notes and offers significantly greater functionality, compared to the standard Obsidian word counter. This plugin can be easily configured to count characters exactly the same way Telegram does: its plugin extension store includes ready-made presets for Telegram.
 
 # About the Author
 

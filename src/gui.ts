@@ -1,15 +1,22 @@
 import { App, Modal, Component, ButtonComponent, ToggleComponent, Notice, TFile, MarkdownRenderer, PluginSettingTab, Setting, TextComponent, DropdownComponent, setIcon, AbstractInputSuggest } from "obsidian";
-import { TelegramClient } from "telegram";
-import { StringSession } from "telegram/sessions";
-import { Api } from "telegram";
-import { LogLevel } from "telegram/extensions/Logger";
+import type { SettingDefinitionItem } from "obsidian";
+import type { TelegramClient } from "@mtcute/web";
 import { t, getUserGuideContent, getChangelogContent } from "../lang/helpers";
 import type SendToTelegramPlugin from "../main";
 import * as QRCode from "qrcode";
 import { TelegramChannel, TelegramSecrets, BotToken, PostMethod } from "./types";
-import { createClient, getUserDialogs, DialogData, parseLinkComponents, DEFAULT_TG_API_ID, DEFAULT_TG_API_HASH, AUTH_API_ID, AUTH_API_HASH } from "./telegram";
+import { createClient, buildClient, getUserDialogs, DialogData, parseLinkComponents, AUTH_API_ID, AUTH_API_HASH } from "./telegram";
 import { getBotInfo } from "./telegram-bot";
-import { errMessage, errCode } from "./util";
+import { errMessage, retry, withTimeout } from "./util";
+
+// How long to wait on each network step of revoking a superseded session (connect,
+// then log out) before giving up and completing the login regardless.
+const REVOKE_TIMEOUT_MS = 8000;
+
+// getMe() identifies the account that just signed in; a transient failure there would
+// strand a re-login as a duplicate entry, so it's worth a couple of retries.
+const IDENTITY_ATTEMPTS = 3;
+const IDENTITY_RETRY_DELAY_MS = 1000;
 
 // Wraps an async handler so it can be used where a void-returning callback is
 // expected (e.g. addEventListener); the returned promise is explicitly discarded.
@@ -27,9 +34,16 @@ async function fetchEntityInfo(link: string, secrets?: TelegramSecrets): Promise
     const entity: string | number = /^-?\d+$/.test(parsed.chatId) ? parseInt(parsed.chatId) : parsed.chatId;
     const client = await createClient(secrets.telegramSession, secrets.telegramApiId, secrets.telegramApiHash);
     try {
-        const resolved = await client.getEntity(entity) as { title?: string; username?: string; firstName?: string; broadcast?: boolean };
-        const title = resolved.title ?? (resolved.username ? `@${resolved.username}` : null) ?? resolved.firstName ?? null;
-        const isChannel = resolved.broadcast === true;
+        const chat = await client.getChat(entity);
+        let title = chat.displayName || (chat.username ? `@${chat.username}` : null);
+        const isChannel = chat.chatType === "channel";
+        // For a forum-topic post, append the topic name so the target reads e.g. "Group: Topic".
+        if (title && parsed.topicId) {
+            try {
+                const [topic] = await client.getForumTopicsById(entity, parsed.topicId);
+                if (topic?.title) title = `${title}: ${topic.title}`;
+            } catch { /* topic name unavailable — keep the chat title alone */ }
+        }
         return { title, isChannel };
     } catch {
         return null;
@@ -38,21 +52,47 @@ async function fetchEntityInfo(link: string, secrets?: TelegramSecrets): Promise
     }
 }
 
+// Resolves a link's chat info by trying each authorized account in turn. The account that
+// published a stored link isn't necessarily the primary one, and an account can only read a
+// chat it belongs to — so when one account can't access the chat, the remaining accounts are
+// tried. Returns the first successful lookup, or null when no account can resolve it.
+async function fetchEntityInfoAnyAccount(link: string, plugin: SendToTelegramPlugin): Promise<{ title: string | null; isChannel: boolean } | null> {
+    for (const account of plugin.settings.accounts) {
+        const secrets = plugin.getAccountSecrets(account.id);
+        if (!secrets.telegramSession) continue;
+        const info = await fetchEntityInfo(link, secrets);
+        if (info) return info;
+    }
+    return null;
+}
+
 // The selectable posting methods with their localized labels, in display order.
 function methodOptions(): Array<[PostMethod, string]> {
     return [
         ["account", t.METHOD_ACCOUNT],
+        ["account-rich", t.METHOD_ACCOUNT_RICH],
         ["bot", t.METHOD_BOT],
         ["bot-rich", t.METHOD_BOT_RICH],
     ];
 }
 
+// True for the account (User API) method family, which posts as a user account.
+function isAccountMethod(method: PostMethod): boolean {
+    return method === "account" || method === "account-rich";
+}
+
+// True for the Rich Message variants (posts rich text): "account-rich" from a user
+// account (needs Telegram Premium), "bot-rich" from a bot.
+function isRichMethod(method: PostMethod): boolean {
+    return method === "account-rich" || method === "bot-rich";
+}
+
 // The posting methods a preset offers in the advanced modal: its primary method's
-// family ("account", or "bot" + "bot-rich") is always available; the opposite family
-// is added only when the preset has "Use secondary publication methods" enabled.
+// family ("account" + "account-rich", or "bot" + "bot-rich") is always available; the
+// opposite family is added only when the preset has "Use secondary publication methods".
 function availableMethods(channel: TelegramChannel): Set<PostMethod> {
-    const primaryIsAccount = (channel.defaultMethod ?? "account") === "account";
-    const accountFamily: PostMethod[] = ["account"];
+    const primaryIsAccount = isAccountMethod(channel.defaultMethod ?? "account");
+    const accountFamily: PostMethod[] = ["account", "account-rich"];
     const botFamily: PostMethod[] = ["bot", "bot-rich"];
     const primary = primaryIsAccount ? accountFamily : botFamily;
     if (!channel.useSecondaryMethods) return new Set(primary);
@@ -191,6 +231,7 @@ export class MultiPresetModal extends Modal {
     private initialChannelId?: string;
 
     private silentToggle: ToggleComponent;
+    private silentOptionEl: HTMLElement | null = null;
     private attachToggle: ToggleComponent;
     private attachOptionEl: HTMLElement | null = null;
     private scheduleInput: HTMLInputElement | null = null;
@@ -230,22 +271,35 @@ export class MultiPresetModal extends Modal {
 
     private updateScheduleState() {
         if (!this.scheduleOptionEl || !this.scheduleInput) return;
-        // Scheduling isn't supported by the Bot API. Keep the field visible but disable
-        // it — both visually (greyed, non-interactive) and physically (input disabled +
-        // value cleared) — when the selected preset posts via a bot method.
+        // Scheduling isn't supported by the Bot API, and editing an existing post/comment
+        // can't be scheduled either. Keep the field visible but disable it — both visually
+        // (greyed, non-interactive) and physically (input disabled + value cleared) — when the
+        // selected preset posts via a bot method, or when a link is selected for editing.
         const selectedRows = this.channelRows.filter(r => this.selectedChannels.has(r.id));
-        const allBot = selectedRows.length > 0 && selectedRows.every(r => r.method !== "account");
-        this.scheduleInput.disabled = allBot;
-        if (allBot) this.scheduleInput.value = "";
-        this.scheduleOptionEl.toggleClass("is-disabled", allBot);
+        const allBot = selectedRows.length > 0 && selectedRows.every(r => !isAccountMethod(r.method));
+        const disabled = allBot || this.anyLinkSelected();
+        this.scheduleInput.disabled = disabled;
+        if (disabled) this.scheduleInput.value = "";
+        this.scheduleOptionEl.toggleClass("is-disabled", disabled);
+    }
+
+    // A silent (no-sound) send only affects a new post's notification; editing an existing
+    // post/comment doesn't re-notify, so the toggle is meaningless there — disable it (and
+    // clear it) while a link is selected for editing.
+    private updateSilentState() {
+        if (!this.silentOptionEl) return;
+        const editing = this.anyLinkSelected();
+        this.silentToggle.setDisabled(editing);
+        if (editing) this.silentToggle.setValue(false);
+        this.silentOptionEl.toggleClass("is-disabled", editing);
     }
 
     // "Attachments below the text" only positions a caption above uploaded media. Rich
     // Messages embed media inside the markdown and can't carry local uploads at all, so
-    // the option is meaningless there — disable it when the selected preset is bot-rich.
+    // the option is meaningless there — disable it when a selected preset is a rich method.
     private updateAttachState() {
         if (!this.attachOptionEl) return;
-        const anyRich = this.channelRows.some(r => this.selectedChannels.has(r.id) && r.method === "bot-rich");
+        const anyRich = this.channelRows.some(r => this.selectedChannels.has(r.id) && isRichMethod(r.method));
         this.attachToggle.setDisabled(anyRich);
         if (anyRich) this.attachToggle.setValue(false);
         this.attachOptionEl.toggleClass("is-disabled", anyRich);
@@ -293,30 +347,32 @@ export class MultiPresetModal extends Modal {
 
         if (!editing) {
             this.channelRows.forEach(row => row.container.removeClass("is-disabled"));
-            return;
-        }
-
-        const chatIds = this.editingChatIds();
-        this.channelRows.forEach(row => {
-            const channel = this.plugin.settings.channels.find(c => c.id === row.id);
-            const matches = chatIds !== null && !!channel
-                && (channel.chatTargets ?? []).some(target => chatIds.has(normChatId(target.id)));
-            if (matches) {
-                row.container.removeClass("is-disabled");
-            } else {
-                row.container.addClass("is-disabled");
-                if (this.selectedChannels.has(row.id)) {
-                    // Untoggle just this row (radio selection would otherwise cascade).
-                    this.updatingPresets = true;
-                    row.toggle.setValue(false);
-                    row.methodsEl.toggleClass("is-hidden", true);
-                    this.selectedChannels.delete(row.id);
-                    this.updatingPresets = false;
+        } else {
+            const chatIds = this.editingChatIds();
+            this.channelRows.forEach(row => {
+                const channel = this.plugin.settings.channels.find(c => c.id === row.id);
+                const matches = chatIds !== null && !!channel
+                    && (channel.chatTargets ?? []).some(target => chatIds.has(normChatId(target.id)));
+                if (matches) {
+                    row.container.removeClass("is-disabled");
+                } else {
+                    row.container.addClass("is-disabled");
+                    if (this.selectedChannels.has(row.id)) {
+                        // Untoggle just this row (radio selection would otherwise cascade).
+                        this.updatingPresets = true;
+                        row.toggle.setValue(false);
+                        row.methodsEl.toggleClass("is-hidden", true);
+                        this.selectedChannels.delete(row.id);
+                        this.updatingPresets = false;
+                    }
                 }
-            }
-        });
+            });
+        }
+        // Refresh the option states on every link change (both when a link is picked and when
+        // it's cleared): scheduling and the silent toggle don't apply to edits.
         this.updateScheduleState();
         this.updateAttachState();
+        this.updateSilentState();
     }
 
     // The first selected preset whose chat targets include the given chat, with the
@@ -333,13 +389,14 @@ export class MultiPresetModal extends Modal {
         return null;
     }
 
-    // Edits a single stored post link, routing by the selected preset's method: a bot /
-    // bot-rich preset edits via its bot (preserving rich formatting for bot-rich), while
-    // no matching bot preset falls back to the account path (channelFromLink).
+    // Edits a single stored post link, routing by the matched preset's method so the edit
+    // preserves it: bot / bot-rich edit via the bot, account / account-rich via the user
+    // account (keeping rich formatting for the "-rich" variants). With no matching preset
+    // it falls back to the account path (channelFromLink).
     private async editPost(link: string, title: string | null, silent: boolean, attachUnderText: boolean): Promise<void> {
         const parsed = parseLinkComponents(link);
         const route = parsed ? this.editRouteFor(parsed.chatId) : null;
-        if (parsed && route && (route.method === "bot" || route.method === "bot-rich")) {
+        if (parsed && route) {
             const editChannel: TelegramChannel = {
                 ...route.channel,
                 chatId: parsed.chatId,
@@ -485,7 +542,8 @@ export class MultiPresetModal extends Modal {
             cls: "telegram-modal-heading"
         });
 
-        const silentOptionEl = contentEl.createDiv("telegram-option-item");
+        this.silentOptionEl = contentEl.createDiv("telegram-option-item");
+        const silentOptionEl = this.silentOptionEl;
         const silentTextEl = silentOptionEl.createDiv("telegram-option-text");
         silentTextEl.createDiv({ text: t.MULTI_PRESET_SILENT_POST_NAME, cls: "telegram-option-name" });
         silentTextEl.createDiv({ text: t.MULTI_PRESET_SILENT_POST_DESC, cls: "telegram-option-desc" });
@@ -510,6 +568,7 @@ export class MultiPresetModal extends Modal {
         // Initial state now that all option elements exist.
         this.updateScheduleState();
         this.updateAttachState();
+        this.updateSilentState();
 
         // ─── Edit Post & Comments Section ─────────────────────────────────────────────
 
@@ -550,7 +609,7 @@ export class MultiPresetModal extends Modal {
             void (async () => {
                 const allLinksToResolve = [...allStoredPostLinks, ...allStoredCommentLinks];
                 const results = await Promise.all(
-                    allLinksToResolve.map(link => fetchEntityInfo(link, this.plugin.secrets))
+                    allLinksToResolve.map(link => fetchEntityInfoAnyAccount(link, this.plugin))
                 );
 
                 if (!updateLoadingEl.isConnected) return; // modal was closed before resolution
@@ -743,12 +802,53 @@ export class TelegramSettingTab extends PluginSettingTab {
     private dialogsByAccount = new Map<string, { fetch: Promise<DialogData[]>; loading: boolean }>();
     // Persisted across re-renders so the credentials card stays open after edits.
     private credentialsCardOpen = false;
+    // Container the tab last rendered into; re-renders target it so the declarative
+    // wrapper (1.13.0+) or containerEl (older) stays stable. See render()/rerender().
+    private renderRoot: HTMLElement | null = null;
 
     constructor(app: App, plugin: SendToTelegramPlugin) { super(app, plugin); this.plugin = plugin; }
 
+    // Declarative settings API (Obsidian 1.13.0+). Returning a non-empty array makes
+    // Obsidian render the tab from these definitions (and index them for the settings
+    // search) instead of calling display(). This tab is fully custom and dynamic
+    // (auth cards, preset cards, inline forms), so it can't be expressed as declarative
+    // control definitions — a single render escape-hatch reuses the imperative renderer,
+    // while name/aliases make the plugin's settings discoverable in the settings search.
+    getSettingDefinitions(): SettingDefinitionItem[] {
+        return [{
+            name: t.SETTING_HEADER,
+            desc: t.SETTING_DESCRIPTION,
+            aliases: [
+                t.SECTION_GENERAL, t.SECTION_PRESETS, t.SETTING_ADD_CHANNEL_NAME,
+                t.SETTING_SAVE_POST_LINKS_NAME, t.SETTING_MD_EMBEDS_AS_COMMENTS_NAME,
+                t.SETTING_ADD_PRESET, t.SETTING_FORMATTING_HELP,
+                t.AUTH_LOGIN_BTN, t.AUTH_ADD_ACCOUNT_BTN, t.AUTH_ADD_BOT_TOKEN_BTN,
+                t.AUTH_MANAGE_CREDENTIALS_BTN,
+            ],
+            render: (setting, group) => {
+                // Keep the definition's own row as a collapsed search anchor (the settings
+                // search still scrolls to it) and build the full imperative UI beneath it,
+                // into a dedicated child container so render()'s empty() never wipes it.
+                setting.settingEl.addClass("telegram-settings-anchor");
+                this.render(group.listEl.createDiv("telegram-settings-root"));
+            },
+        }];
+    }
+
+    // display() is the fallback for Obsidian < 1.13.0 (minAppVersion 1.11.4), which
+    // does not call getSettingDefinitions().
     display(): void { this.render(); }
 
-    private render(): void {
+    // Re-renders after a state change into whichever container we last rendered into:
+    // the declarative group's child on 1.13.0+, or this.containerEl on the display()
+    // fallback. This keeps the declarative wrapper and search anchor intact without
+    // touching the 1.13.0-only update() API.
+    private rerender(): void {
+        this.render(this.renderRoot ?? this.containerEl);
+    }
+
+    private render(root: HTMLElement = this.containerEl): void {
+        this.renderRoot = root;
         if (this.inlineQrClient) {
             this.inlineQrClient.disconnect().catch(() => {});
             this.inlineQrClient = null;
@@ -757,7 +857,7 @@ export class TelegramSettingTab extends PluginSettingTab {
             this.inlineLocalClient.disconnect().catch(() => {});
             this.inlineLocalClient = null;
         }
-        const { containerEl } = this;
+        const containerEl = root;
         containerEl.empty();
 
         new Setting(containerEl).setHeading().setName(t.SETTING_HEADER);
@@ -879,8 +979,8 @@ export class TelegramSettingTab extends PluginSettingTab {
 
         const addSection = containerEl.createDiv("telegram-add-preset-section");
         const infoDiv = addSection.createDiv("telegram-add-preset-info");
-        infoDiv.createEl("div", { text: t.SETTING_ADD_CHANNEL_NAME, cls: "telegram-add-preset-title" });
-        infoDiv.createEl("div", { text: t.SETTING_ADD_CHANNEL_DESC, cls: "telegram-add-preset-description" });
+        infoDiv.createDiv({ text: t.SETTING_ADD_CHANNEL_NAME, cls: "telegram-add-preset-title" });
+        infoDiv.createDiv({ text: t.SETTING_ADD_CHANNEL_DESC, cls: "telegram-add-preset-description" });
 
         const linkRow = addSection.createDiv("telegram-add-preset-button-row");
 
@@ -911,14 +1011,14 @@ export class TelegramSettingTab extends PluginSettingTab {
                 while (existingNames.has(`${t.CHANNEL_DEFAULT_NAME} ${idx}`)) idx++;
                 this.plugin.settings.channels.unshift({ id: Date.now().toString(), name: `${t.CHANNEL_DEFAULT_NAME} ${idx}`, defaultMethod: "account", chatTargets: [], chatId: "", isDefault: false });
                 await this.plugin.saveSettings();
-                this.render();
+                this.rerender();
             }).buttonEl.addClass("telegram-add-button");
 
         this.plugin.settings.channels.forEach((channel, index) => {
             const channelDiv = containerEl.createDiv("telegram-channel-item");
             const header = channelDiv.createDiv("telegram-channel-header");
             const titleContainer = header.createDiv("telegram-header-title-container");
-            titleContainer.createEl("span", { text: channel.name || t.CHANNEL_DEFAULT_NAME, cls: "telegram-header-name" });
+            titleContainer.createSpan({ text: channel.name || t.CHANNEL_DEFAULT_NAME, cls: "telegram-header-name" });
 
             new ButtonComponent(titleContainer.createDiv("telegram-edit-container"))
                 .setIcon("pencil").onClick(() => {
@@ -934,7 +1034,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                         saved = true;
                         channel.name = input.getValue();
                         await this.plugin.saveSettings();
-                        this.render();
+                        this.rerender();
                     };
 
                     input.inputEl.addEventListener("keydown", (e: KeyboardEvent) => {
@@ -955,7 +1055,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                             // must not delete the token (managed via the credentials modal).
                             this.plugin.settings.channels.splice(index, 1);
                             await this.plugin.saveSettings();
-                            this.render();
+                            this.rerender();
                         }
                     ).open();
                 }).buttonEl.addClass("telegram-delete-button");
@@ -963,7 +1063,7 @@ export class TelegramSettingTab extends PluginSettingTab {
             // Primary publishing method, then the picker for that method's resource; an
             // optional "use secondary methods" toggle reveals the other method's picker.
             this.renderMethodField(channelDiv, channel);
-            const primaryIsAccount = (channel.defaultMethod ?? "account") === "account";
+            const primaryIsAccount = isAccountMethod(channel.defaultMethod ?? "account");
             if (primaryIsAccount) this.renderAccountField(channelDiv, channel);
             else this.renderBotTokenField(channelDiv, channel);
 
@@ -986,7 +1086,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                             // Re-render so all toggles reflect the new state. Calling
                             // setValue() here instead would re-enter onChange (Obsidian
                             // fires the change callback from setValue) and recurse.
-                            this.render();
+                            this.rerender();
                         });
                 })
                 .settingEl.addClass("telegram-preset-default");
@@ -1037,7 +1137,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                     channel.accountId = value || undefined;
                     await this.plugin.saveSettings();
                     // Re-render so the chat picker rebinds to the newly chosen account.
-                    this.render();
+                    this.rerender();
                 });
             });
         }
@@ -1055,7 +1155,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                     channel.defaultMethod = value as PostMethod;
                     await this.plugin.saveSettings();
                     // Re-render so the primary/secondary pickers reflect the new method.
-                    this.render();
+                    this.rerender();
                 });
             });
         setting.settingEl.addClass("telegram-method-setting");
@@ -1071,7 +1171,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                         channel.useSecondaryMethods = v;
                         await this.plugin.saveSettings();
                         // Re-render to show/hide the secondary method's picker.
-                        this.render();
+                        this.rerender();
                     });
             })
             .settingEl.addClass("telegram-secondary-setting");
@@ -1122,7 +1222,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                 this.plugin.settings.botTokens.push({ id, name });
                 this.plugin.saveBotToken(id, token);
                 await this.plugin.saveSettings();
-                this.render();
+                this.rerender();
             } catch (err) {
                 saveBtn.setDisabled(false).setIcon("save");
                 new Notice(`${t.BOT_TOKEN_INVALID}: ${errMessage(err)}`);
@@ -1147,7 +1247,7 @@ export class TelegramSettingTab extends PluginSettingTab {
 
     // Inline equivalent of the old credentials modal: lists named bot tokens
     // (rename / delete) and connected accounts (log out). `refresh()` rebuilds the
-    // card in place; mutations that affect the rest of the tab call this.render(),
+    // card in place; mutations that affect the rest of the tab call this.rerender(),
     // which re-opens the card via credentialsCardOpen.
     private renderCredentialsCard(container: HTMLElement): void {
         const card = container.createDiv({ cls: "telegram-credentials-card" });
@@ -1183,7 +1283,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                                     if (ch.botTokenId === token.id) { ch.botTokenId = undefined; ch.botToken = ""; }
                                 }
                                 await this.plugin.saveSettings();
-                                this.render();
+                                this.rerender();
                             },
                         ).open();
                     })
@@ -1213,7 +1313,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                             async () => {
                                 this.plugin.removeAccount(account.id);
                                 await this.plugin.saveSettings();
-                                this.render();
+                                this.rerender();
                             },
                         ).open();
                     })
@@ -1239,12 +1339,12 @@ export class TelegramSettingTab extends PluginSettingTab {
                 token.name = v;
                 await this.plugin.saveSettings();
             }
-            this.render();
+            this.rerender();
         };
 
         input.inputEl.addEventListener("keydown", (e: KeyboardEvent) => {
             if (e.key === "Enter") { e.preventDefault(); void save(); }
-            else if (e.key === "Escape") { saved = true; this.render(); }
+            else if (e.key === "Escape") { saved = true; this.rerender(); }
         });
         input.inputEl.addEventListener("blur", voidListener(save));
     }
@@ -1261,7 +1361,7 @@ export class TelegramSettingTab extends PluginSettingTab {
 
             // Chips for each target
             for (const target of (channel.chatTargets ?? [])) {
-                const chip = fieldEl.createEl("span", { cls: "telegram-chat-chip" });
+                const chip = fieldEl.createSpan({ cls: "telegram-chat-chip" });
                 chip.createSpan({ text: target.title || target.id, cls: "telegram-chat-chip-text" });
                 const removeBtn = chip.createEl("button", { cls: "telegram-chat-chip-remove" });
                 setIcon(removeBtn, "x");
@@ -1374,6 +1474,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                 secrets.telegramSession, secrets.telegramApiId, secrets.telegramApiHash
             ).catch(() => null);
             const dialogs = client ? await getUserDialogs(client) : [];
+            if (client) await this.backfillIdentity(accountId, client);
             await client?.destroy().catch(() => {});
             entry.loading = false;
             this.containerEl.querySelectorAll<HTMLInputElement>('.telegram-chat-search').forEach(input => {
@@ -1431,14 +1532,13 @@ export class TelegramSettingTab extends PluginSettingTab {
             submitEl.textContent = t.AUTH_LOADING;
             try {
                 if (this.inlineLocalClient) {
-                    await this.inlineLocalClient.disconnect();
+                    await this.inlineLocalClient.destroy();
                     this.inlineLocalClient = null;
                 }
-                this.inlineLocalClient = new TelegramClient(new StringSession(""), AUTH_API_ID, AUTH_API_HASH, { connectionRetries: 3, useWSS: true });
-                this.inlineLocalClient.setLogLevel(LogLevel.NONE);
-                (this.inlineLocalClient as unknown as { _loopStarted: boolean })._loopStarted = true;
+                this.inlineLocalClient = await buildClient(undefined, AUTH_API_ID, AUTH_API_HASH);
                 await this.inlineLocalClient.connect();
-                const result = await this.inlineLocalClient.sendCode({ apiId: AUTH_API_ID, apiHash: AUTH_API_HASH }, phoneValue.trim());
+                const result = await this.inlineLocalClient.sendCode({ phone: phoneValue.trim() });
+                if (!("phoneCodeHash" in result)) throw new Error("Already signed in");
                 this.renderInlineLocalCodeStep(container, { phone: phoneValue.trim(), apiId: AUTH_API_ID, apiHash: AUTH_API_HASH, phoneCodeHash: result.phoneCodeHash });
             } catch (err) {
                 submitEl.disabled = false;
@@ -1455,7 +1555,7 @@ export class TelegramSettingTab extends PluginSettingTab {
 
     private renderInlineQrStep(container: HTMLElement): void {
         if (this.inlineQrClient) {
-            this.inlineQrClient.disconnect().catch(() => {});
+            this.inlineQrClient.destroy().catch(() => {});
             this.inlineQrClient = null;
         }
 
@@ -1471,22 +1571,14 @@ export class TelegramSettingTab extends PluginSettingTab {
         const linkBtn = extraEl.createEl("button", { cls: "telegram-auth-link-btn", text: t.AUTH_QR_USE_PHONE });
         linkBtn.addEventListener("click", () => {
             if (this.inlineQrClient) {
-                this.inlineQrClient.disconnect().catch(() => {});
+                this.inlineQrClient.destroy().catch(() => {});
                 this.inlineQrClient = null;
             }
             this.renderInlinePhoneStep(container);
         });
 
-        const client = new TelegramClient(new StringSession(""), AUTH_API_ID, AUTH_API_HASH, { connectionRetries: 5, useWSS: true });
-        client.setLogLevel(LogLevel.NONE);
-        (client as unknown as { _loopStarted: boolean })._loopStarted = true;
-        this.inlineQrClient = client;
-
-        // Renders a QR code SVG into qrWrap and updates the deep link.
-        const showQr = async (token: Buffer): Promise<void> => {
-            const tokenB64 = token.toString("base64")
-                .replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
-            const url = `tg://login?token=${tokenB64}`;
+        // Renders a QR code SVG from the login URL mtcute hands us.
+        const showQr = async (url: string): Promise<void> => {
             const svgStr = await QRCode.toString(url, { type: "svg", margin: 1 });
             qrWrap.empty();
             const parser = new DOMParser();
@@ -1494,108 +1586,31 @@ export class TelegramSettingTab extends PluginSettingTab {
             qrWrap.appendChild(svgDoc.documentElement);
         };
 
-        // Manual polling loop — replaces signInUserWithQrCode.
-        //
-        // Rationale: after the user scans, the Telegram server sends UpdateLoginToken
-        // and simultaneously closes the unauthenticated connection. GramJS's built-in
-        // helper races these two events and then tries to invoke ExportLoginToken on
-        // the now-closed socket, producing "Cannot send requests while disconnected".
-        // Polling detects the scan on the next tick and reconnects before the invoke.
-        const doAuth = async (): Promise<void> => {
-            const POLL_MS = 3000;
-            const TOKEN_TTL_MS = 27000; // tokens last 30 s; refresh 3 s early
-
-            while (this.inlineQrClient) {
-                // Ensure we have a live connection before invoking.
-                if (!client.connected) {
-                    try { await client.connect(); } catch {
-                        await new Promise(r => window.setTimeout(r, 2000));
-                        continue;
-                    }
-                }
-
-                // Fetch/refresh the login token.
-                let token: Buffer | null = null;
-                try {
-                    const res = await client.invoke(new Api.auth.ExportLoginToken({
-                        apiId: AUTH_API_ID,
-                        apiHash: AUTH_API_HASH,
-                        exceptIds: [],
-                    }));
-                    if (res instanceof Api.auth.LoginToken) {
-                        token = res.token;
-                    } else if (res instanceof Api.auth.LoginTokenSuccess) {
-                        return; // scan confirmed, no 2FA
-                    } else if (res instanceof Api.auth.LoginTokenMigrateTo) {
-                        await (client as unknown as { _switchDC(newDc: number): Promise<boolean> })._switchDC(res.dcId);
-                        if (!client.connected) await client.connect();
-                        await client.invoke(new Api.auth.ImportLoginToken({ token: res.token }));
-                        return; // done after DC migration
-                    }
-                } catch (err) {
-                    if (!this.inlineQrClient) return;
-                    if (errCode(err) === "SESSION_PASSWORD_NEEDED") throw err;
-                    await new Promise(r => window.setTimeout(r, 2000));
-                    continue;
-                }
-
-                if (token) await showQr(token);
-
-                // Poll until the current token expires, checking for a successful scan.
-                const expiresAt = Date.now() + TOKEN_TTL_MS;
-                let dropped = false;
-                while (this.inlineQrClient && Date.now() < expiresAt) {
-                    await new Promise(r => window.setTimeout(r, POLL_MS));
-                    if (!this.inlineQrClient) return;
-                    try {
-                        if (!client.connected) await client.connect();
-                        const poll = await client.invoke(new Api.auth.ExportLoginToken({
-                            apiId: DEFAULT_TG_API_ID,
-                            apiHash: DEFAULT_TG_API_HASH,
-                            exceptIds: [],
-                        }));
-                        if (poll instanceof Api.auth.LoginTokenSuccess) return;
-                        if (poll instanceof Api.auth.LoginTokenMigrateTo) {
-                            await (client as unknown as { _switchDC(newDc: number): Promise<boolean> })._switchDC(poll.dcId);
-                            if (!client.connected) await client.connect();
-                            await client.invoke(new Api.auth.ImportLoginToken({ token: poll.token }));
-                            return;
-                        }
-                        // Still LoginToken — user hasn't scanned yet, keep polling.
-                    } catch (err) {
-                        if (!this.inlineQrClient) return;
-                        if (errCode(err) === "SESSION_PASSWORD_NEEDED") throw err;
-                        dropped = true;
-                        break; // connection dropped; outer loop will reconnect
-                    }
-                }
-                if (dropped) continue;
-                // Token expired — outer loop fetches a fresh one.
+        // mtcute's signInQr drives the whole ExportLoginToken/scan/DC-migration handshake
+        // internally. 2FA is handled by the `password` callback: we render the password step
+        // and resolve it when the user submits (a wrong password re-invokes the callback).
+        void (async () => {
+            const client = await buildClient(undefined, AUTH_API_ID, AUTH_API_HASH);
+            this.inlineQrClient = client;
+            try {
+                await client.connect();
+                await client.signInQr({
+                    onUrlUpdated: (url) => { void showQr(url); },
+                    password: () => new Promise<string>((resolve) => {
+                        this.renderInlineQrPasswordStep(container, resolve);
+                    }),
+                    invalidPasswordCallback: () => { new Notice(`${t.AUTH_ERROR}: ${t.AUTH_PASSWORD_REQUIRED}`); },
+                });
+                if (this.inlineQrClient) await this.saveMtcuteSession(client, AUTH_API_ID, AUTH_API_HASH);
+            } catch (err) {
+                if (this.inlineQrClient) new Notice(`${t.AUTH_ERROR}: ${errMessage(err)}`);
             }
-        };
-
-        client.connect()
-            .then(() => doAuth())
-            .then(async () => {
-                if (this.inlineQrClient) await this.saveInlineQrSession(client);
-            })
-            .catch(async (err: unknown) => {
-                if (!this.inlineQrClient) return;
-                if (errCode(err) === "SESSION_PASSWORD_NEEDED") {
-                    this.renderInlineQrPasswordStep(container, client, async () => {
-                        if (this.inlineQrClient) await this.saveInlineQrSession(client);
-                    });
-                } else {
-                    new Notice(`${t.AUTH_ERROR}: ${errMessage(err)}`);
-                }
-            });
+        })();
     }
 
-    private renderInlineQrPasswordStep(
-        container: HTMLElement,
-        client: TelegramClient,
-        onSuccess: () => void | Promise<void>,
-    ): void {
+    // Renders the 2FA password step and hands the entered password back via `onSubmit`.
+    // Used as the resolver for signInQr's `password` callback (and the phone flow).
+    private renderInlineQrPasswordStep(container: HTMLElement, onSubmit: (password: string) => void): void {
         const { fields, submitEl, noteEl } = this.buildAuthCard(container, t.AUTH_STEP_2);
 
         let passwordValue = "";
@@ -1605,45 +1620,91 @@ export class TelegramSettingTab extends PluginSettingTab {
         window.setTimeout(() => passwordInput.focus(), 50);
 
         submitEl.textContent = t.AUTH_VERIFY_BTN;
-        submitEl.addEventListener("click", voidListener(async () => {
+        submitEl.addEventListener("click", () => {
             if (!passwordValue.trim()) return;
             submitEl.disabled = true;
             submitEl.textContent = t.AUTH_LOADING;
-            try {
-                await client.signInWithPassword(
-                    { apiId: AUTH_API_ID, apiHash: AUTH_API_HASH },
-                    { password: async () => passwordValue.trim(), onError: async () => true }
-                );
-                void onSuccess();
-            } catch (err) {
-                submitEl.disabled = false;
-                submitEl.textContent = t.AUTH_VERIFY_BTN;
-                new Notice(`${t.AUTH_ERROR}: ${errMessage(err)}`);
-            }
-        }));
+            onSubmit(passwordValue.trim());
+        });
 
         noteEl.textContent = t.AUTH_PASSWORD_REQUIRED;
     }
 
-    private async saveInlineQrSession(client: TelegramClient): Promise<void> {
-        const session = client.session.save() as unknown as string;
-        const displayName = await this.resolveDisplayName(client);
-        this.plugin.addAccount({ id: Date.now().toString(), displayName, apiId: 0, apiHash: "" }, session);
-        await client.disconnect();
-        this.inlineQrClient = null;
+    // Accounts authorized before user ids were recorded carry no `userId`. Fill it in
+    // whenever we already have a live client for one, so a re-login is recognized as the
+    // same account rather than added alongside it.
+    private async backfillIdentity(accountId: string, client: TelegramClient): Promise<void> {
+        const acc = this.plugin.settings.accounts.find(a => a.id === accountId);
+        if (!acc || acc.userId !== undefined) return;
+        const identity = await this.resolveIdentity(client);
+        if (identity.userId === undefined) return;
+        acc.userId = identity.userId;
         await this.plugin.saveSettings();
-        new Notice(t.AUTH_SUCCESS);
-        this.render();
     }
 
-    private async resolveDisplayName(client: TelegramClient): Promise<string> {
+    // Terminates the stored session of an account we're about to overwrite, so the
+    // superseded authorization stops showing up in Telegram's Devices list instead of
+    // lingering there. Best-effort: an expired or already-revoked session just fails,
+    // which is fine — we're discarding it either way.
+    private async revokeSession(accountId: string): Promise<void> {
+        const secrets = this.plugin.getAccountSecrets(accountId);
+        if (!secrets.telegramSession) return;
         try {
-            const me = await client.getMe();
+            const old = await withTimeout(createClient(
+                secrets.telegramSession, secrets.telegramApiId, secrets.telegramApiHash
+            ), REVOKE_TIMEOUT_MS);
+            try {
+                // Bounded: an unreachable DC must not stall the login we're completing.
+                await withTimeout(old.logOut(), REVOKE_TIMEOUT_MS);
+            } finally {
+                await old.destroy().catch(() => {});
+            }
+        } catch { /* session already dead or unreachable — nothing to revoke */ }
+    }
+
+    // Exports the mtcute string session for a freshly-authorized client and stores it.
+    // Bundled credentials aren't persisted — the session alone reconnects.
+    // Signing into an account that's already connected replaces that account's session
+    // in place instead of adding a duplicate, so presets pointing at it keep working.
+    private async saveMtcuteSession(client: TelegramClient, apiId: number, apiHash: string): Promise<void> {
+        const identity = await this.resolveIdentity(client);
+        const existing = identity.userId === undefined
+            ? undefined
+            : this.plugin.settings.accounts.find(a => a.userId === identity.userId);
+
+        const session = await client.exportSession();
+        const isBundled = apiId === AUTH_API_ID;
+        const fields = {
+            displayName: identity.displayName,
+            apiId: isBundled ? 0 : apiId,
+            apiHash: isBundled ? "" : apiHash,
+            userId: identity.userId,
+        };
+        if (existing) {
+            await this.revokeSession(existing.id);
+            this.plugin.replaceAccount(existing.id, fields, session);
+        } else {
+            this.plugin.addAccount({ id: Date.now().toString(), ...fields }, session);
+        }
+        await client.destroy();
+        this.inlineQrClient = null;
+        this.inlineLocalClient = null;
+        await this.plugin.saveSettings();
+        new Notice(existing ? t.AUTH_RECONNECTED : t.AUTH_SUCCESS);
+        this.rerender();
+    }
+
+    // Who the freshly-authorized client belongs to: label for the UI, plus the user id
+    // the duplicate-login check compares against. Retried, because giving up here means
+    // a re-login lands as a second account entry instead of replacing the first.
+    private async resolveIdentity(client: TelegramClient): Promise<{ displayName: string; userId?: number }> {
+        try {
+            const me = await retry(() => client.getMe(), IDENTITY_ATTEMPTS, IDENTITY_RETRY_DELAY_MS);
             const parts = [me.firstName, me.lastName].filter(Boolean).join(" ");
             const username = me.username ? ` (@${me.username})` : "";
-            return `${parts}${username}`.trim();
+            return { displayName: `${parts}${username}`.trim(), userId: me.id };
         } catch {
-            return "";
+            return { displayName: "" };
         }
     }
 
@@ -1674,14 +1735,14 @@ export class TelegramSettingTab extends PluginSettingTab {
             submitEl.disabled = true;
             submitEl.textContent = t.AUTH_LOADING;
             try {
-                await this.inlineLocalClient.invoke(new Api.auth.SignIn({
-                    phoneNumber: state.phone,
+                await this.inlineLocalClient.signIn({
+                    phone: state.phone,
                     phoneCodeHash: state.phoneCodeHash,
                     phoneCode: codeValue.trim(),
-                }));
-                await this.saveInlineLocalSession(state.apiId, state.apiHash);
+                });
+                await this.saveMtcuteSession(this.inlineLocalClient, state.apiId, state.apiHash);
             } catch (err) {
-                if (err instanceof Error && err.message.includes("SESSION_PASSWORD_NEEDED")) {
+                if ((err as { text?: string }).text === "SESSION_PASSWORD_NEEDED" || errMessage(err).includes("SESSION_PASSWORD_NEEDED")) {
                     this.renderInlineLocalPasswordStep(container, state);
                 } else {
                     submitEl.disabled = false;
@@ -1715,11 +1776,8 @@ export class TelegramSettingTab extends PluginSettingTab {
             submitEl.disabled = true;
             submitEl.textContent = t.AUTH_LOADING;
             try {
-                await this.inlineLocalClient.signInWithPassword(
-                    { apiId: state.apiId, apiHash: state.apiHash },
-                    { password: () => passwordValue.trim() }
-                );
-                await this.saveInlineLocalSession(state.apiId, state.apiHash);
+                await this.inlineLocalClient.checkPassword(passwordValue.trim());
+                await this.saveMtcuteSession(this.inlineLocalClient, state.apiId, state.apiHash);
             } catch (err) {
                 submitEl.disabled = false;
                 submitEl.textContent = t.AUTH_VERIFY_BTN;
@@ -1728,24 +1786,5 @@ export class TelegramSettingTab extends PluginSettingTab {
         }));
 
         noteEl.textContent = t.AUTH_PASSWORD_REQUIRED;
-    }
-
-    private async saveInlineLocalSession(apiId: number, apiHash: string): Promise<void> {
-        if (!this.inlineLocalClient) return;
-        const session = this.inlineLocalClient.session.save() as unknown as string;
-        // Don't persist bundled credentials — session alone is enough for reconnection.
-        const isBundled = apiId === AUTH_API_ID;
-        const displayName = await this.resolveDisplayName(this.inlineLocalClient);
-        this.plugin.addAccount({
-            id: Date.now().toString(),
-            displayName,
-            apiId: isBundled ? 0 : apiId,
-            apiHash: isBundled ? "" : apiHash,
-        }, session);
-        await this.inlineLocalClient.disconnect();
-        this.inlineLocalClient = null;
-        await this.plugin.saveSettings();
-        new Notice(t.AUTH_SUCCESS);
-        this.render();
     }
 }

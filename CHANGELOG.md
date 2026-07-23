@@ -1,17 +1,73 @@
 # Changelog
 
-## [4.0.0-fork.1] — 2026-06-14
+## 5.2.0
 
-### Added
-- **Post content markers** — publish only a specific part of a note using start/end markers.
-  - Default markers: `:::post-start-here` and `:::post-end-here`
-  - Configurable globally in plugin settings or per preset
-  - Behavior: both markers → text between them; only start → from marker to end; only end → from start to marker; no markers → entire note
-- Fork-release build: `npm run build:fork` outputs to `fork-release/` directory
+### New features
+
+* **Formatting tools in the note editor's context menu.** A new section has been added to the note's right-click menu, below the standard formatting options, with the "Insert post split marker" command and a "Rich-text formatting" submenu.
+
+### UI/UX enhancements and bug fixes
+
+* Fixed a bug where links to posts and comments in chats the primary account can't access failed to load for editing when several accounts are authorized.
+* Fixed a bug where the link to a post in an old-type (non-supergroup) group was fetched incorrectly, which prevented the post from being edited.
+* The user guide inside the plugin can now be selected and copied.
+* Improved security and stability.
+
+
+## 5.1.0
+
+### New features
+
+* **Edit posts that were published separately with the `\split` command.** After the posts are published, the link to each post is written automatically inside its split command — for example `%% \split t.me/channel/123 %%`. When you edit a post, the plugin matches the link you chose in the advanced publishing settings with the link inside the command. Important reminder: the command marks the *end* of a post.
+
+### UI/UX enhancements and bug fixes
+
+* Fixed a bug where attachments, text and pre-written comments hidden with `%% … %%` or `<!-- … -->` comments were still published.
+* Fixed a bug where comment syntax inside inline code or a code block was removed from the published post.
+
+
+## 5.0.3
+
+### UI/UX enhancements and bug fixes
+
+* Added deletion of duplicate sessions. When you authorize into already added account, new session is saved and the old one is deleted.
+* Fixed a bug when it was impossible to add local media to the rich-text post on edit.
+* Fixed a bug that broke comments publication with account methods.
+
+
+## 5.0.2
+
+### UI/UX enhancements and bug fixes
+
+* Fixed a bug where a photo (or other attachment) added to an existing post did not appear when editing.
+* Fixed a bug where editing a rich-text post converted it into a classic message.
+* Fixed a bug where posting to a forum topic always opened the advanced publishing settings menu.
+* Fixed a bug where editing a post in a forum topic was impossible due to incorrect link handling.
+* When you select a link to edit a post that lives in a forum topic, the topic's name is now shown next to the group/channel name.
+* When editing a post or a comment, the options that don't apply to edits are now disabled in the advanced publishing settings.
+
+
+## 5.0.0
+
+### Major update: rich-text formatting support for accounts
+
+On [July 15, 2026](https://telegram.org/blog/communities-editor-invisible-messages) Telegram opened its Rich Text Editor to users with Telegram Premium. With this update the plugin gains a new posting method, "Account + rich text" — now you can publish rich-text posts as your own account:
+
+* **Post rich-text as an account.** Pick the new "Account + rich text" method when creating a preset or in the advanced publishing settings.
+* **Local media in rich messages.** Unlike bots, which can only attach media by web embedding (an HTTP/HTTPS link), "Account + rich text" lets you attach local media to posts. One important limitation: local documents (e.g. PDFs) can't be attached to rich-text messages.
+* **Telegram Premium required.** Sending rich-text as an account is a Premium feature on Telegram's side. If you don't have Premium, you can use the "Bot + rich text" publication method.
+
+Please note: this update affects user sessions, so a one-time re-login to your accounts is required. Your saved presets and bot tokens are unaffected.
+
+### UI/UX enhancements and bug fixes
+
+* Improved detection of unsupported attachment combinations. When you try to send attachment sets that classic methods don't support, the post is not sent and an error is shown. The same happens when attachment count limits are exceeded.
+* Fixed a bug where basic groups upgraded to supergroups still appeared in the chat search field — such groups are now filtered out and only working chats are shown.
+* Completed the full migration of the User API from the deprecated GramJS to the current [mtcute](https://github.com/mtcute/mtcute); the plugin code was slimmed down.
 
 ## 4.0.0
 
-### Major update
+### Major update: bots with rich-text formatting support
 
 Version 4.0.0 brings bots back with a more important purpose: a full support of rich-text messages feature, intorduced by Telegram on [June 11, 2026](https://telegram.org/blog/watch-apps-and-more/#obscenely-rich-text-formatting-for-bots) only for bots. This is the biggest formatting update in the history of Telegram, which is great news for writers and admins. For example, post symbol limit is 32.000 now. Moreover, we introduce multiple accounts and reusable bot tokens support. Now you can:
 

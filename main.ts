@@ -1,10 +1,37 @@
-import { Plugin, Notice, TFile, TFolder, Menu } from "obsidian";
+import { Plugin, Notice, TFile, TFolder, Menu, Editor } from "obsidian";
 import { t, getUserGuideContent, getChangelogContent } from "./lang/helpers";
 import { TelegramChannel, TelegramSettings, TelegramSecrets, TelegramAccount, PostMethod, DEFAULT_SETTINGS, PendingScheduledLink } from "./src/types";
 import { sendNoteToTelegram, editNoteCommentsOnly, checkIsForum, createClient, resolveScheduledLinks, parseLinkComponents } from "./src/telegram";
 import { sendNoteViaBotApi, editNoteCommentsViaBotApi } from "./src/telegram-bot";
+import { writeLinksIntoMarkers } from "./src/split";
 import { ChangelogModal, FormattingHelpModal, MultiPresetModal, TelegramSettingTab } from "./src/gui";
 import { errMessage } from "./src/util";
+
+// Rich-text formatting snippets offered in the editor context menu. Each entry wraps the
+// current selection (or, with nothing selected, a placeholder that gets selected after
+// insertion) as `before` + selection + `after`. These mirror the rich-text tags documented
+// in the README's "Rich-text formatting" section.
+// Dedicated section id grouping the plugin's editor-menu items together, separated by a divider.
+const MENU_SECTION = "publish-to-telegram";
+
+interface FormattingOption { title: string; icon: string; before: string; inner: string; after: string; }
+
+const richFormattingOptions = (): FormattingOption[] => [
+    { title: t.MENU_FMT_ACCORDION, icon: "chevrons-down-up", before: "<details>\n<summary>Title</summary>\n\n", inner: "Content", after: "\n</details>\n" },
+    { title: t.MENU_FMT_CENTERED_QUOTE, icon: "quote", before: "<aside>", inner: "Quote", after: "</aside>" },
+    { title: t.MENU_FMT_CENTERED_QUOTE_AUTHOR, icon: "users", before: "<aside>", inner: "Quote", after: "<cite>Author</cite></aside>" },
+    { title: t.MENU_FMT_EMAIL_LINK, icon: "send", before: '<a href="mailto:email@example.com">', inner: "Text", after: "</a>" },
+    { title: t.MENU_FMT_REFERENCE_LINK, icon: "link", before: '<a href="#reference-name">', inner: "Text", after: "</a>" },
+    { title: t.MENU_FMT_REFERENCE_TEXT, icon: "bookmark", before: '<tg-reference name="reference-name">', inner: "Text", after: "</tg-reference>" },
+    { title: t.MENU_FMT_FOOTER, icon: "separator-horizontal", before: "<footer>", inner: "Footer text", after: "</footer>" },
+    { title: t.MENU_FMT_SUPERSCRIPT, icon: "arrow-up", before: "<sup>", inner: "Text", after: "</sup>" },
+    { title: t.MENU_FMT_SUBSCRIPT, icon: "arrow-down", before: "<sub>", inner: "Text", after: "</sub>" },
+    { title: t.MENU_FMT_MATH, icon: "sigma", before: "<tg-math-block>", inner: "E = mc^2", after: "</tg-math-block>" },
+    { title: t.MENU_FMT_CAPTIONED_MEDIA, icon: "image", before: '<figure>\n<img src="https://example.com/photo.jpg">\n<figcaption>', inner: "Caption", after: "</figcaption>\n</figure>\n" },
+    { title: t.MENU_FMT_MAP, icon: "navigation", before: '<tg-map lat="', inner: "0.0", after: '" long="0.0" zoom="15"/>' },
+    { title: t.MENU_FMT_COLLAGE, icon: "layout-grid", before: '<tg-collage>\n<img src="', inner: "https://example.com/1.jpg", after: '">\n<img src="https://example.com/2.jpg">\n</tg-collage>\n' },
+    { title: t.MENU_FMT_SLIDESHOW, icon: "gallery-vertical", before: '<tg-slideshow>\n<img src="', inner: "https://example.com/1.jpg", after: '">\n<img src="https://example.com/2.jpg">\n</tg-slideshow>\n' },
+];
 
 export default class SendToTelegramPlugin extends Plugin {
     settings: TelegramSettings;
@@ -56,6 +83,82 @@ export default class SendToTelegramPlugin extends Plugin {
                 menu.addSeparator();
             })
         );
+
+        this.registerEditorMenu();
+    }
+
+    // Adds the in-note context-menu group: a "Insert post split marker" command and a
+    // "Rich-text formatting" submenu that inserts the rich-text tags documented in the README.
+    // Both items live in their own section rendered directly below Obsidian's formatting section.
+    private registerEditorMenu() {
+        this.registerEvent(
+            this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor) => {
+                this.placeSectionBelowFormatting(menu, MENU_SECTION);
+
+                menu.addItem((item) => {
+                    item.setTitle(t.MENU_INSERT_SPLIT).setIcon("scissors").setSection(MENU_SECTION);
+                    item.onClick(() => this.insertSplitMarker(editor));
+                });
+
+                menu.addItem((item) => {
+                    item.setTitle(t.MENU_RICH_FORMATTING).setIcon("type").setSection(MENU_SECTION);
+                    // setSubmenu() exists at runtime (Obsidian ≥ 1.4) but isn't in the public typings.
+                    const submenu = (item as unknown as { setSubmenu(): Menu }).setSubmenu();
+                    for (const opt of richFormattingOptions()) {
+                        submenu.addItem((sub) => {
+                            sub.setTitle(opt.title).setIcon(opt.icon);
+                            sub.onClick(() => this.insertFormatting(editor, opt.before, opt.inner, opt.after));
+                        });
+                    }
+                });
+            })
+        );
+    }
+
+    // Slots our section into the menu's ordered section list directly below Obsidian's formatting
+    // group. In the editor menu, formatting spans the "selection-link" / "selection" / "insert"
+    // sections, immediately followed by "clipboard" (cut/copy/paste) — so inserting right before
+    // "clipboard" lands our group directly beneath the whole formatting group (with a divider).
+    // `menu.sections` is the runtime order array driving section layout; it isn't in the public
+    // typings, so guard defensively and fall back sensibly when the expected sections are absent.
+    private placeSectionBelowFormatting(menu: Menu, section: string): void {
+        const sections = (menu as unknown as { sections?: string[] }).sections;
+        if (!Array.isArray(sections) || sections.includes(section)) return;
+        const clipboard = sections.indexOf("clipboard");
+        if (clipboard >= 0) { sections.splice(clipboard, 0, section); return; }
+        // No clipboard section (e.g. nothing selected): fall in just after the last formatting section.
+        const formatting = ["insert", "selection", "selection-link"].map(s => sections.indexOf(s)).filter(i => i >= 0);
+        if (formatting.length > 0) sections.splice(Math.max(...formatting) + 1, 0, section);
+        else sections.push(section);
+    }
+
+    // Inserts `%% \split %%` on its own line at the cursor, adding blank lines as needed so the
+    // marker never shares a line with other text (the split parser only matches whole-line markers).
+    private insertSplitMarker(editor: Editor): void {
+        const cursor = editor.getCursor();
+        const line = editor.getLine(cursor.line);
+        const before = line.slice(0, cursor.ch).trim().length > 0 ? "\n\n" : "";
+        const after = line.slice(cursor.ch).trim().length > 0 ? "\n\n" : "\n";
+        editor.replaceSelection(`${before}%% \\split %%${after}`);
+        editor.focus();
+    }
+
+    // Wraps the current selection as before + selection + after. With nothing selected, inserts
+    // the placeholder instead and selects it so the user can type over it immediately.
+    private insertFormatting(editor: Editor, before: string, placeholder: string, after: string): void {
+        const selection = editor.getSelection();
+        const inner = selection || placeholder;
+        const fromOffset = editor.posToOffset(editor.getCursor("from"));
+        editor.replaceSelection(before + inner + after);
+        if (selection) {
+            editor.setSelection(editor.offsetToPos(fromOffset + before.length + inner.length + after.length));
+        } else {
+            editor.setSelection(
+                editor.offsetToPos(fromOffset + before.length),
+                editor.offsetToPos(fromOffset + before.length + inner.length),
+            );
+        }
+        editor.focus();
     }
 
     private registerStaticCommands() {
@@ -116,7 +219,12 @@ export default class SendToTelegramPlugin extends Plugin {
                 callback: async () => {
                     const file = this.app.workspace.getActiveFile();
                     if (!file) return;
-                    const isForum = await this.isChannelForum(channel);
+                    // A forum needs a topic to post into. Only prompt (via the advanced modal)
+                    // when the preset hasn't already been pointed at specific topic(s); if every
+                    // target carries a topicId, the topic is known — post straight to it.
+                    const targets = channel.chatTargets ?? [];
+                    const hasTopicSelection = targets.length > 0 && targets.every(target => target.topicId !== undefined);
+                    const isForum = !hasTopicSelection && await this.isChannelForum(channel);
                     if (isForum) {
                         new MultiPresetModal(this.app, this, file, channel.id).open();
                     } else {
@@ -154,6 +262,7 @@ export default class SendToTelegramPlugin extends Plugin {
         // Resolve the effective posting method: explicit override, else the preset default.
         const effectiveMethod = method ?? channel.defaultMethod ?? "account";
         const isBotMethod = effectiveMethod === "bot" || effectiveMethod === "bot-rich";
+        const accountPostAsRich = effectiveMethod === "account-rich";
         // Account (GramJS) publishing needs a session; bot methods use the Bot API instead.
         const accountSecrets = isBotMethod ? null : this.getAccountSecrets(channel.accountId);
         if (!isBotMethod && !accountSecrets!.telegramSession) {
@@ -163,7 +272,7 @@ export default class SendToTelegramPlugin extends Plugin {
 
         const targets = channel.chatTargets?.length > 0
             ? channel.chatTargets
-            : (channel.chatId ? [{ id: channel.chatId, title: channel.chatTitle }] : []);
+            : (channel.chatId ? [{ id: channel.chatId, title: channel.chatTitle, topicId: channel.topicId }] : []);
 
         if (targets.length === 0) { new Notice(t.NOTICE_ERR_CONFIG); return; }
 
@@ -172,11 +281,21 @@ export default class SendToTelegramPlugin extends Plugin {
         const allCommentLinks: string[] = [];
         const allErrors: Error[] = [];
         const allScheduled: PendingScheduledLink[] = [];
+        // Published links grouped by split part (index-aligned to the note's parsed posts),
+        // accumulated across targets so each part's link(s) can be written into its split
+        // marker after publishing. Empty for edits and scheduled posts.
+        const postLinksByPart: string[][] = [];
+        const mergePostLinks = (partLinks: string[][]) => {
+            partLinks.forEach((linksForPart, i) => {
+                if (linksForPart.length === 0) return;
+                (postLinksByPart[i] ??= []).push(...linksForPart);
+            });
+        };
 
         try {
             if (isBotMethod) {
                 // ── Bot API path ──────────────────────────────────────────────
-                const { links, commentLinks, errors } = await sendNoteViaBotApi(
+                const { links, commentLinks, errors, postLinks } = await sendNoteViaBotApi(
                     this.app, file, channel, this.settings,
                     silent, attachUnderText, this.settings.treatMdEmbedsAsComments, updateLink,
                     effectiveMethod === "bot-rich",   // post as Rich Message
@@ -185,18 +304,21 @@ export default class SendToTelegramPlugin extends Plugin {
                 allLinks.push(...links);
                 allCommentLinks.push(...commentLinks);
                 allErrors.push(...errors);
+                mergePostLinks(postLinks);
             } else {
                 // ── GramJS (User API) path ────────────────────────────────────
                 for (const target of targets) {
-                    const singleChannel: TelegramChannel = { ...channel, chatId: target.id, chatTitle: target.title };
-                    const { links, commentLinks, errors, scheduled } = await sendNoteToTelegram(
+                    const singleChannel: TelegramChannel = { ...channel, chatId: target.id, chatTitle: target.title, topicId: target.topicId };
+                    const { links, commentLinks, errors, scheduled, postLinks } = await sendNoteToTelegram(
                         this.app, file, singleChannel, this.settings, accountSecrets!, silent, attachUnderText,
                         this.settings.treatMdEmbedsAsComments, updateLink, scheduleDate,
-                        () => { progressNotice.setMessage(t.NOTICE_PUBLISHING_COMMENTS); }
+                        () => { progressNotice.setMessage(t.NOTICE_PUBLISHING_COMMENTS); },
+                        accountPostAsRich,
                     );
                     allLinks.push(...links);
                     allCommentLinks.push(...commentLinks);
                     allErrors.push(...errors);
+                    mergePostLinks(postLinks);
                     for (const s of scheduled) {
                         allScheduled.push({ ...s, notePath: file.path, noteTitle: file.basename, accountId: channel.accountId, createdAt: Date.now() });
                     }
@@ -231,6 +353,14 @@ export default class SendToTelegramPlugin extends Plugin {
                 });
             }
 
+            // Record each published post's link into its split marker (adding a marker to the
+            // last post when it lacks one), so a later edit can match the chosen link back to
+            // the exact part. Only for fresh (non-scheduled) publishes — a scheduled post's
+            // real link isn't known until it goes live.
+            if (this.settings.savePostLinks && !scheduleDate && postLinksByPart.some(l => l && l.length > 0)) {
+                await this.writeSplitMarkerLinks(file, postLinksByPart);
+            }
+
             for (const err of allErrors) {
                 const msg: string = (err.message ?? "").toUpperCase();
                 if (msg.includes("MESSAGE_NOT_MODIFIED")) {
@@ -239,8 +369,16 @@ export default class SendToTelegramPlugin extends Plugin {
                     new Notice(t.NOTICE_ERR_TOO_LONG_TEXT);
                 } else if (msg.includes("MEDIA_CAPTION_TOO_LONG") || msg.includes("CAPTION IS TOO LONG")) {
                     new Notice(t.NOTICE_ERR_TOO_LONG_CAPTION);
+                } else if (msg.includes("RICH_LOCAL_DOC")) {
+                    new Notice(t.NOTICE_ERR_RICH_LOCAL_DOC);
                 } else if (msg.includes("RICH_LOCAL_MEDIA")) {
                     new Notice(t.NOTICE_ERR_RICH_LOCAL_MEDIA);
+                } else if (msg.includes("MIXED_MEDIA_CLASSIC")) {
+                    new Notice(t.NOTICE_ERR_MIXED_MEDIA);
+                } else if (msg.includes("SPLIT_LINK_NOT_FOUND")) {
+                    new Notice(t.NOTICE_ERR_SPLIT_LINK_NOT_FOUND);
+                } else if (msg.includes("PREMIUM")) {
+                    new Notice(t.NOTICE_ERR_ACCOUNT_RICH_PREMIUM);
                 } else {
                     new Notice(`${t.NOTICE_ERR_SEND}${err.message ?? ""}`);
                 }
@@ -257,12 +395,32 @@ export default class SendToTelegramPlugin extends Plugin {
                 new Notice(t.NOTICE_ERR_TOO_LONG_TEXT);
             } else if (msg.includes("MEDIA_CAPTION_TOO_LONG") || msg.includes("CAPTION IS TOO LONG")) {
                 new Notice(t.NOTICE_ERR_TOO_LONG_CAPTION);
+            } else if (msg.includes("RICH_LOCAL_DOC")) {
+                new Notice(t.NOTICE_ERR_RICH_LOCAL_DOC);
             } else if (msg.includes("RICH_LOCAL_MEDIA")) {
                 new Notice(t.NOTICE_ERR_RICH_LOCAL_MEDIA);
+            } else if (msg.includes("MIXED_MEDIA_CLASSIC")) {
+                new Notice(t.NOTICE_ERR_MIXED_MEDIA);
+            } else if (msg.includes("SPLIT_LINK_NOT_FOUND")) {
+                new Notice(t.NOTICE_ERR_SPLIT_LINK_NOT_FOUND);
             } else {
                 new Notice(`${t.NOTICE_ERR_SEND}${errMessage(err)}`);
             }
         }
+    }
+
+    // Rewrites the note body so each published post's link lives inside its `%% \split %%`
+    // marker (creating a marker for the last post when it has none). Reads the file fresh —
+    // any frontmatter written just before is preserved, and the body it parses matches the
+    // one that was split for sending, so the per-part links line up. `postLinksByPart` is
+    // index-aligned to the note's parsed split posts.
+    private async writeSplitMarkerLinks(file: TFile, postLinksByPart: string[][]): Promise<void> {
+        const content = await this.app.vault.read(file);
+        const fmMatch = content.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/);
+        const frontmatter = fmMatch ? fmMatch[0] : "";
+        const body = fmMatch ? content.slice(frontmatter.length) : content;
+        const newBody = writeLinksIntoMarkers(body, postLinksByPart);
+        if (newBody !== body) await this.app.vault.modify(file, frontmatter + newBody);
     }
 
     // Checks pending scheduled posts whose send time has passed: writes the published
@@ -313,6 +471,14 @@ export default class SendToTelegramPlugin extends Plugin {
                             if (!existing.includes(link)) existing.push(link);
                             fm.tg_posts = existing;
                         });
+                        // If the scheduled post came from a split part, write its now-known link
+                        // into that part's split marker too (writeLinksIntoMarkers leaves a
+                        // non-split note's body untouched).
+                        if (task.partIndex !== undefined) {
+                            const partLinks: string[][] = [];
+                            partLinks[task.partIndex] = [link];
+                            await this.writeSplitMarkerLinks(noteFile, partLinks);
+                        }
                         new Notice(t.NOTICE_SCHEDULED_LINK_SAVED.replace("{title}", task.noteTitle));
                     }
                     // Note was deleted/renamed away — drop the task silently.
@@ -355,7 +521,7 @@ export default class SendToTelegramPlugin extends Plugin {
                 });
                 ({ errors } = await editNoteCommentsViaBotApi(this.app, file, botToken!, comments, method === "bot-rich", embedOffset));
             } else {
-                ({ errors } = await editNoteCommentsOnly(this.app, file, this.secrets, commentLinks, silent, embedOffset));
+                ({ errors } = await editNoteCommentsOnly(this.app, file, this.secrets, commentLinks, silent, embedOffset, method === "account-rich"));
             }
             progressNotice.hide();
             for (const err of errors) {
@@ -471,6 +637,16 @@ export default class SendToTelegramPlugin extends Plugin {
     addAccount(account: TelegramAccount, session: string): void {
         this.app.secretStorage.setSecret(`account-session-${account.id}`, session);
         this.settings.accounts.push(account);
+        this.secrets = this.getAccountSecrets();
+    }
+
+    // Re-login into an already-connected account: the old session is overwritten by the
+    // new one and the account keeps its id, so presets referencing it stay wired up.
+    replaceAccount(accountId: string, fields: Omit<TelegramAccount, "id">, session: string): void {
+        const idx = this.settings.accounts.findIndex(a => a.id === accountId);
+        if (idx === -1) return;
+        this.app.secretStorage.setSecret(`account-session-${accountId}`, session);
+        this.settings.accounts[idx] = { id: accountId, ...fields };
         this.secrets = this.getAccountSecrets();
     }
 
