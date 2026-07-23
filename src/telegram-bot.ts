@@ -6,6 +6,7 @@ import { App, TFile, Notice, requestUrl } from "obsidian";
 import { TelegramChannel, TelegramSettings } from "./types";
 import { mdToBotApiHtml, obsidianToRichMarkdown, isRichEmbeddableUrl, stripComments } from "./markdown";
 import { parseSplitPosts, findPostContentForLink, hasSplitMarkers } from "./split";
+import { extractMarkerContent } from "./telegram";
 import { t } from "../lang/helpers";
 
 // ─── Internal types ───────────────────────────────────────────────────────────
@@ -685,7 +686,12 @@ export async function sendNoteViaBotApi(
     if (targets.length === 0) throw new Error(t.ERR_NO_CHAT_TARGETS);
 
     const content = await app.vault.read(file);
-    const { body } = extractFrontmatter(content);
+    const { body: rawBody } = extractFrontmatter(content);
+
+    // Apply post markers (start/end extraction)
+    const startMarker = channel.postStartMarker || _settings.postStartMarker;
+    const endMarker = channel.postEndMarker || _settings.postEndMarker;
+    const body = extractMarkerContent(rawBody, startMarker, endMarker);
 
     // ── Edit existing message ─────────────────────────────────────────────────
 

@@ -149,6 +149,7 @@ export default {
 
     // ─── Editor context menu ──────────────────────────────────────────────────────
     MENU_INSERT_SPLIT: "Вставить команду разделения постов",
+    MENU_INSERT_CONTENT_MARKERS: "Вставить маркеры контента",
     MENU_RICH_FORMATTING: "Rich-text форматирование",
     MENU_FMT_ACCORDION: "Аккордеон",
     MENU_FMT_CENTERED_QUOTE: "Цитата по центру",

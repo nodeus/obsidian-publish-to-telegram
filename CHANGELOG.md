@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.2.1
+
+### New features
+
+* **Content markers (start/end).** You can now publish only a specific part of a note using start and end markers (default: `:::post-start-here` / `:::post-end-here`). Only the text between the markers will be sent to Telegram. Markers can be configured globally in the plugin settings or overridden per preset. Insert markers from the note editor context menu via "Insert content markers".
+
+### Documentation
+
+* Added content markers section to USER_GUIDE.md and USER_GUIDE_RU.md.
+
+
 ## 5.2.0
 
 ### New features

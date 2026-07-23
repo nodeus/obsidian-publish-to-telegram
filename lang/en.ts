@@ -149,6 +149,7 @@ export default {
 
     // ─── Editor context menu ──────────────────────────────────────────────────────
     MENU_INSERT_SPLIT: "Insert post split marker",
+    MENU_INSERT_CONTENT_MARKERS: "Insert content markers",
     MENU_RICH_FORMATTING: "Rich-text formatting",
     MENU_FMT_ACCORDION: "Accordion",
     MENU_FMT_CENTERED_QUOTE: "Centered quote",

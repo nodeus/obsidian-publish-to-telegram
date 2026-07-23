@@ -86,6 +86,29 @@ function extractFrontmatter(content: string): { frontmatter: string; body: strin
     return { frontmatter: match[1], body };
 }
 
+// ─── Post marker extraction ──────────────────────────────────────────────────
+
+export function extractMarkerContent(body: string, startMarker: string, endMarker: string): string {
+    const hasStart = !!startMarker;
+    const hasEnd = !!endMarker;
+
+    if (!hasStart && !hasEnd) return body;
+
+    const startIdx = hasStart ? body.indexOf(startMarker) : -1;
+    const endIdx = hasEnd ? body.indexOf(endMarker, startIdx !== -1 ? startIdx + startMarker.length : 0) : -1;
+
+    if (startIdx !== -1 && endIdx !== -1 && startIdx < endIdx) {
+        return body.slice(startIdx + startMarker.length, endIdx);
+    }
+    if (startIdx !== -1 && endIdx === -1) {
+        return body.slice(startIdx + startMarker.length);
+    }
+    if (startIdx === -1 && endIdx !== -1) {
+        return body.slice(0, endIdx);
+    }
+    return body;
+}
+
 // ─── Attachment collection (shared) ───────────────────────────────────────────
 
 const SUPPORTED_MEDIA_EXTS = new Set(["jpg", "jpeg", "png", "gif", "webp", "pdf", ...VIDEO_EXTS]);
@@ -702,7 +725,12 @@ export async function sendNoteToTelegram(
 ): Promise<{ links: string[]; commentLinks: string[]; errors: Error[]; scheduled: ScheduledSendInfo[]; postLinks: string[][] }> {
     const channel = { ...tg_channel, chatId: resolveChatId(tg_channel.chatId) };
     const content = await app.vault.read(file);
-    const { body } = extractFrontmatter(content);
+    const { body: rawBody } = extractFrontmatter(content);
+
+    // Apply post markers (start/end extraction)
+    const startMarker = channel.postStartMarker || settings.postStartMarker;
+    const endMarker = channel.postEndMarker || settings.postEndMarker;
+    const body = extractMarkerContent(rawBody, startMarker, endMarker);
 
     // ── Update Existing Post ──────────────────────────────────────────────────
 

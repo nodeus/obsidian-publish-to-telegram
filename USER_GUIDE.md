@@ -133,7 +133,25 @@ Standard formatting is available for posts made via the “Account” and “Bot
 
 In addition to the formatting that will be reflected in the Telegram post, you can use the comment syntax `<!-- hidden text -->` or `%% hidden text %%` to add information to your notes that will not be included in the post content when it is published.
 
-### 3.2 Splitting the note into multiple posts
+### 3.2 Post content markers
+
+You can publish only a specific part of a note by using **start** and **end markers**. Only the text between the markers will be sent to Telegram.
+
+Default markers:
+- Start marker: `:::post-start-here`
+- End marker: `:::post-end-here`
+
+**Marker behavior:**
+- Both markers present → publishes text between them
+- Only start marker → publishes from marker to end of note
+- Only end marker → publishes from beginning of note to marker
+- No markers found → publishes entire note content
+
+You can configure custom markers globally in the plugin settings, or override them per preset. Markers must be on their own line.
+
+You can insert markers using the **Insert content markers** command in the note's editor context menu.
+
+### 3.3 Splitting the note into multiple posts
 
 You can also use the special command `<!-- \split -->` or `%% \split %%` to split the text of your note into separate posts. How the feature works:
 
@@ -147,7 +165,7 @@ You can also use the special command `<!-- \split -->` or `%% \split %%` to spli
 
 * You can insert the `%% \split %%` command into the text with the **Insert post split marker** command in the note's editor context menu.
 
-### 3.3 Attachments
+### 3.4 Attachments
 
 Media, album (groups of media) and document attachments are supported. To attach a file to your post, use any of the standard Obsidian embed syntax options:
 
