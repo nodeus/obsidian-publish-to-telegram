@@ -38,6 +38,8 @@ export interface TelegramChannel {
     chatTitle?: string;    // legacy field — synced to chatTargets[0].title
     isDefault: boolean;
     topicId?: number;
+    postStartMarker?: string;  // per-channel override for start marker
+    postEndMarker?: string;    // per-channel override for end marker
 }
 
 // Per-part publish options chosen in the advanced modal's split layout, index-aligned to
@@ -89,6 +91,8 @@ export interface TelegramSettings {
     recentEmoji: string[];            // most recently picked emoji, newest first (emoji picker)
     customEmojiSets?: CustomEmojiSet[];   // custom emoji packs installed on the account, cached for the picker
     customEmojiFetchedAt?: number;        // unix ms of that cache; drives the background refresh
+    postStartMarker: string;  // default start marker for post extraction
+    postEndMarker: string;    // default end marker for post extraction
 }
 
 export interface TelegramSecrets {
@@ -107,4 +111,6 @@ export const DEFAULT_SETTINGS: TelegramSettings = {
     telegramDisplayName: "",
     pendingScheduledLinks: [],
     recentEmoji: [],
+    postStartMarker: ":::post-start-here",
+    postEndMarker: ":::post-end-here",
 }

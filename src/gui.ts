@@ -1605,7 +1605,7 @@ export class TelegramSettingTab extends PluginSettingTab {
             aliases: [
                 t.SECTION_GENERAL, t.SECTION_PRESETS, t.SETTING_ADD_CHANNEL_NAME,
                 t.SETTING_SAVE_POST_LINKS_NAME, t.SETTING_MD_EMBEDS_AS_COMMENTS_NAME,
-                t.SETTING_ALWAYS_SILENT_NAME,
+                t.SETTING_ALWAYS_SILENT_NAME, t.SETTING_POST_START_MARKER_NAME, t.SETTING_POST_END_MARKER_NAME,
                 t.SETTING_ADD_PRESET, t.SETTING_FORMATTING_HELP,
                 t.AUTH_LOGIN_BTN, t.AUTH_ADD_ACCOUNT_BTN, t.AUTH_ADD_BOT_TOKEN_BTN,
                 t.AUTH_MANAGE_CREDENTIALS_BTN,
@@ -1764,6 +1764,14 @@ export class TelegramSettingTab extends PluginSettingTab {
                 .onChange(async (v) => { this.plugin.settings.alwaysSilent = v; await this.plugin.saveSettings(); }))
             .settingEl.addClass("telegram-bordered-setting");
 
+        new Setting(containerEl).setName(t.SETTING_POST_START_MARKER_NAME).setDesc(t.SETTING_POST_START_MARKER_DESC)
+            .addText(text => text.setPlaceholder(t.SETTING_POST_START_MARKER_PLACEHOLDER).setValue(this.plugin.settings.postStartMarker)
+                .onChange(async (v) => { this.plugin.settings.postStartMarker = v; await this.plugin.saveSettings(); }));
+
+        new Setting(containerEl).setName(t.SETTING_POST_END_MARKER_NAME).setDesc(t.SETTING_POST_END_MARKER_DESC)
+            .addText(text => text.setPlaceholder(t.SETTING_POST_END_MARKER_PLACEHOLDER).setValue(this.plugin.settings.postEndMarker)
+                .onChange(async (v) => { this.plugin.settings.postEndMarker = v; await this.plugin.saveSettings(); }));
+
         // ── Presets ──
         new Setting(containerEl).setHeading().setName(t.SECTION_PRESETS);
 
@@ -1880,6 +1888,29 @@ export class TelegramSettingTab extends PluginSettingTab {
                         });
                 })
                 .settingEl.addClass("telegram-preset-default");
+
+            // Post markers settings
+            new Setting(channelDiv).setName(t.SETTING_POST_START_MARKER_NAME).setDesc(t.SETTING_POST_START_MARKER_DESC)
+                .addText(text => text.setPlaceholder(t.SETTING_POST_START_MARKER_PLACEHOLDER).setValue(channel.postStartMarker ?? this.plugin.settings.postStartMarker)
+                    .onChange(async (v) => {
+                        if (v === '') {
+                            delete channel.postStartMarker;
+                        } else {
+                            channel.postStartMarker = v;
+                        }
+                        await this.plugin.saveSettings();
+                    }));
+
+            new Setting(channelDiv).setName(t.SETTING_POST_END_MARKER_NAME).setDesc(t.SETTING_POST_END_MARKER_DESC)
+                .addText(text => text.setPlaceholder(t.SETTING_POST_END_MARKER_PLACEHOLDER).setValue(channel.postEndMarker ?? this.plugin.settings.postEndMarker)
+                    .onChange(async (v) => {
+                        if (v === '') {
+                            delete channel.postEndMarker;
+                        } else {
+                            channel.postEndMarker = v;
+                        }
+                        await this.plugin.saveSettings();
+                    }));
         });
     }
 

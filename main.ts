@@ -118,6 +118,11 @@ export default class SendToTelegramPlugin extends Plugin {
                 });
 
                 menu.addItem((item) => {
+                    item.setTitle(t.MENU_INSERT_CONTENT_MARKERS).setIcon("brackets").setSection(MENU_SECTION);
+                    item.onClick(() => this.insertContentMarkers(editor));
+                });
+
+                menu.addItem((item) => {
                     item.setTitle(t.MENU_RICH_FORMATTING).setIcon("type").setSection(MENU_SECTION);
                     // setSubmenu() exists at runtime (Obsidian ≥ 1.4) but isn't in the public typings.
                     const submenu = (item as unknown as { setSubmenu(): Menu }).setSubmenu();
@@ -157,6 +162,23 @@ export default class SendToTelegramPlugin extends Plugin {
         const before = line.slice(0, cursor.ch).trim().length > 0 ? "\n\n" : "";
         const after = line.slice(cursor.ch).trim().length > 0 ? "\n\n" : "";
         editor.replaceSelection(`${before}%% \\split %%${after}`);
+        editor.focus();
+    }
+
+    // Inserts a pair of content markers (start + end) at the cursor, placing the cursor
+    // between them so the user can immediately type the post content.
+    private insertContentMarkers(editor: Editor): void {
+        const startMarker = this.settings.postStartMarker || ":::post-start-here";
+        const endMarker = this.settings.postEndMarker || ":::post-end-here";
+        const cursor = editor.getCursor();
+        const line = editor.getLine(cursor.line);
+        const needsNewlineBefore = line.trim().length > 0;
+        editor.replaceSelection(
+            `${needsNewlineBefore ? "\n" : ""}${startMarker}\n\nContent goes here\n\n${endMarker}\n`
+        );
+        // Place cursor on the "Content goes here" line
+        const newPos = editor.getCursor();
+        editor.setCursor({ line: newPos.line - 2, ch: 0 });
         editor.focus();
     }
 

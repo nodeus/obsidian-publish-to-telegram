@@ -34,6 +34,12 @@ export default {
     SETTING_MD_EMBEDS_AS_COMMENTS_DESC: "Содержимое .md-вложений будет отрпавляться как комментарии в обсуждение поста",
     SETTING_ALWAYS_SILENT_NAME: "Всегда публиковать без звука",
     SETTING_ALWAYS_SILENT_DESC: "Все посты по умолчанию будут публиковаться с уведомлением без звука",
+    SETTING_POST_START_MARKER_NAME: "Маркер начала",
+    SETTING_POST_START_MARKER_DESC: "Текст между этим маркером и маркером конца будет опубликован",
+    SETTING_POST_START_MARKER_PLACEHOLDER: "Введите маркер начала (например, :::post-start-here)",
+    SETTING_POST_END_MARKER_NAME: "Маркер конца",
+    SETTING_POST_END_MARKER_DESC: "Текст между маркером начала и этим маркером будет опубликован",
+    SETTING_POST_END_MARKER_PLACEHOLDER: "Введите маркер конца (например, :::post-end-here)",
     SECTION_PRESETS: "Пресеты",
     SETTING_ADD_CHANNEL_NAME: "Создание и использование пресетов",
     SETTING_ADD_CHANNEL_DESC: `Настоятельно рекомендуем внимательно ознакомиться с руководством пользователя, в нём детально описаны все функции плагина и поддерживаемые опции форматирования. Ключевые отличия способов публикации:
@@ -170,6 +176,7 @@ export default {
 
     // ─── Editor context menu ──────────────────────────────────────────────────────
     MENU_INSERT_SPLIT: "Вставить команду разделения постов",
+    MENU_INSERT_CONTENT_MARKERS: "Вставить маркеры контента",
     MENU_RICH_FORMATTING: "Rich-text форматирование",
     MENU_FMT_ACCORDION: "Аккордеон",
     MENU_FMT_CENTERED_QUOTE: "Цитата по центру",

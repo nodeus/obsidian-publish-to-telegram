@@ -34,6 +34,12 @@ export default {
     SETTING_MD_EMBEDS_AS_COMMENTS_DESC: "Contents of .md-attachments will be sent as comments to the post discussion",
     SETTING_ALWAYS_SILENT_NAME: "Always publish silently",
     SETTING_ALWAYS_SILENT_DESC: "All posts will be published with a notification without sound by default",
+    SETTING_POST_START_MARKER_NAME: "Start marker",
+    SETTING_POST_START_MARKER_DESC: "Text between this marker and the end marker will be published",
+    SETTING_POST_START_MARKER_PLACEHOLDER: "Enter start marker (e.g. :::post-start-here)",
+    SETTING_POST_END_MARKER_NAME: "End marker",
+    SETTING_POST_END_MARKER_DESC: "Text between the start marker and this marker will be published",
+    SETTING_POST_END_MARKER_PLACEHOLDER: "Enter end marker (e.g. :::post-end-here)",
     SECTION_PRESETS: "Presets",
     SETTING_ADD_CHANNEL_NAME: "Preset creation and usage",
     SETTING_ADD_CHANNEL_DESC: `We strongly recommend that you carefully read the user guide, it describes all plugin features and supported formatting options. Key differences between publication methods:
@@ -170,6 +176,7 @@ export default {
 
     // ─── Editor context menu ──────────────────────────────────────────────────────
     MENU_INSERT_SPLIT: "Insert post split marker",
+    MENU_INSERT_CONTENT_MARKERS: "Insert content markers",
     MENU_RICH_FORMATTING: "Rich-text formatting",
     MENU_FMT_ACCORDION: "Accordion",
     MENU_FMT_CENTERED_QUOTE: "Centered quote",

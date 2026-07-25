@@ -49,7 +49,9 @@ This plugin allows you to post notes directly to Telegram channels, groups and p
 
 9. Insert `\split` markers and rich-text formatting elements straight from the note's editor context menu.
 
-10. Insert emoji — including custom Telegram emoji from an emoji bar in the note editor.
+10. Insert content markers to publish only a specific portion of your note.
+
+11. Insert emoji — including custom Telegram emoji from an emoji bar in the note editor.
 
 11. Detailed user guide in the plugin settings with detailed description of all features and supported formatting options.
 

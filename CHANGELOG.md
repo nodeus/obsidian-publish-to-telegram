@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.0.1
+
+### Content markers feature
+
+* **Post content markers.** A new feature allowing you to mark a specific portion of a note for publication using start and end markers. Text between `:::post-start-here` and `:::post-end-here` (configurable) will be published, while everything outside the markers is ignored. Markers can be set globally in the plugin settings or per-preset. Use the **Insert content markers** command from the editor context menu to quickly add markers to your note.
+
 ## 6.0.0
 
 ### Major update: Custom emoji, post previews and settings
