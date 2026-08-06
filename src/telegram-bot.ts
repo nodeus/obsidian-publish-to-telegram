@@ -4,7 +4,7 @@
 
 import { App, TFile, Notice, requestUrl } from "obsidian";
 import { TelegramChannel, TelegramSettings, SplitPartOptions, CommentOptions } from "./types";
-import { mdToBotApiHtml, obsidianToRichMarkdown, isRichEmbeddableUrl, stripComments } from "./markdown";
+import { mdToBotApiHtml, obsidianToRichMarkdown, isRichEmbeddableUrl, stripComments, degradeRichMediaEmbeds } from "./markdown";
 import { parseSplitPosts, findPostContentForLink, hasSplitMarkers } from "./split";
 import { extractMarkerContent } from "./telegram";
 import { t } from "../lang/helpers";
@@ -236,16 +236,49 @@ async function sendTextBot(token: string, chatId: string, text: string, silent: 
 // preserves headings, tables, task lists, math, footnotes, etc. that the classic
 // HTML path can't express.
 async function sendRichTextBot(token: string, chatId: string, markdown: string, silent: boolean, topicId?: number): Promise<SendResult> {
-    const result = await callBotJson(token, "sendRichMessage", {
+    const result = await sendRichMessageWithRetry(token, chatId, markdown, silent, topicId);
+    return { link: buildBotPostLink(chatId, result.message_id), messageId: result.message_id };
+}
+
+// Telegram's server rejects a Rich Message whose web media block it can't download
+// itself (the URL refused the fetch or was unreachable): RICH_MESSAGE_*_NO_MEDIA_FOUND.
+function isRichMediaNoMediaFoundError(err: unknown): boolean {
+    return /RICH_MESSAGE_[a-z]+_NO_MEDIA_FOUND/i.test(err instanceof Error ? err.message : String(err));
+}
+
+// The raw sendRichMessage call, shared by the post and comment paths. A comment reply
+// uses reply_parameters — Rich Messages don't take reply_to_message_id.
+async function callSendRichMessage(token: string, chatId: string, markdown: string, silent: boolean, topicId?: number, replyToMessageId?: number): Promise<{ message_id: number }> {
+    return await callBotJson(token, "sendRichMessage", {
         ...baseBody(chatId, silent, topicId),
         rich_message: { markdown },
-    }) as { chat: { id: number; username?: string }; message_id: number };
-    return { link: buildBotPostLink(chatId, result.message_id), messageId: result.message_id };
+        ...(replyToMessageId !== undefined ? { reply_parameters: { message_id: replyToMessageId } } : {}),
+    }) as { message_id: number };
+}
+
+// Sends a Rich Message, retrying once when Telegram's server couldn't download one of
+// the web media blocks embedded in the markdown. The retry degrades those embeds to
+// plain links (degradeRichMediaEmbeds), so the message still goes out formatted — just
+// without the inline media blocks. A retry that fails again throws its own error.
+async function sendRichMessageWithRetry(token: string, chatId: string, markdown: string, silent: boolean, topicId?: number, replyToMessageId?: number): Promise<{ message_id: number }> {
+    try {
+        return await callSendRichMessage(token, chatId, markdown, silent, topicId, replyToMessageId);
+    } catch (err) {
+        if (isRichMediaNoMediaFoundError(err)) {
+            const degraded = degradeRichMediaEmbeds(markdown);
+            if (degraded !== markdown) {
+                return await callSendRichMessage(token, chatId, degraded, silent, topicId, replyToMessageId);
+            }
+        }
+        throw err;
+    }
 }
 
 // Sends as a Rich Message when markdown is provided (the "bot + rich" method), or as a
 // classic HTML message otherwise (the plain "bot" method). A failed Rich Message is NOT
 // downgraded to HTML — the error propagates so the post isn't silently sent unformatted.
+// The only recovery is internal: when Telegram's server can't fetch a web media block
+// (RICH_MESSAGE_*_NO_MEDIA_FOUND), the send retries with those embeds as plain links.
 async function sendRichOrClassicText(token: string, chatId: string, markdown: string, html: string, silent: boolean, topicId?: number, linkPreviewUrl?: string, linkPreviewAboveText?: boolean, linkPreviewDisabled?: boolean): Promise<SendResult> {
     if (markdown.length > 0) {
         return await sendRichTextBot(token, chatId, markdown, silent, topicId);
@@ -342,20 +375,20 @@ async function sendReplyBot(token: string, chatId: string, replyToMessageId: num
 }
 
 // Rich Message reply — sendRichMessage uses a reply_parameters object rather than
-// the reply_to_message_id field used by classic sendMessage.
+// the reply_to_message_id field used by classic sendMessage. Like the post sender,
+// it retries once with media embeds degraded to plain links when Telegram's server
+// can't fetch one (RICH_MESSAGE_*_NO_MEDIA_FOUND).
 async function sendRichReplyBot(token: string, chatId: string, replyToMessageId: number, markdown: string, silent: boolean, topicId?: number): Promise<number> {
-    const result = await callBotJson(token, "sendRichMessage", {
-        ...baseBody(chatId, silent, topicId),
-        rich_message: { markdown },
-        reply_parameters: { message_id: replyToMessageId },
-    }) as { message_id: number };
+    const result = await sendRichMessageWithRetry(token, chatId, markdown, silent, topicId, replyToMessageId);
     return result.message_id;
 }
 
 // Sends a comment reply as a Rich Message when markdown is provided (the "bot + rich"
 // method), or as a classic HTML reply otherwise (the plain "bot" method). A failed Rich
 // Message is NOT downgraded to HTML — the error propagates to the caller, which surfaces
-// it; the comment is not sent unformatted.
+// it; the comment is not sent unformatted. The only recovery is internal: when
+// Telegram's server can't fetch a web media block (RICH_MESSAGE_*_NO_MEDIA_FOUND), the
+// reply retries with those embeds as plain links.
 async function sendRichOrClassicReply(token: string, chatId: string, replyToMessageId: number, markdown: string, html: string, silent: boolean, topicId?: number, linkPreviewUrl?: string, linkPreviewAboveText?: boolean, linkPreviewDisabled?: boolean): Promise<number> {
     if (markdown.length > 0) {
         return await sendRichReplyBot(token, chatId, replyToMessageId, markdown, silent, topicId);
@@ -685,17 +718,37 @@ async function editMessageBot(token: string, chatId: string, messageId: number, 
 // Edits a message that was published as a Rich Message (Bot API 10.1 — editMessageText
 // with a rich_message field instead of text/parse_mode). There is no time limit on a
 // bot editing its own messages, and this works for channel posts the bot can edit.
+// Like the senders, an edit whose web media block the server can't fetch
+// (RICH_MESSAGE_*_NO_MEDIA_FOUND) is retried once with those embeds degraded to
+// plain links.
 async function editRichMessageBot(token: string, chatId: string, messageId: number, markdown: string): Promise<void> {
     try {
-        await callBotJson(token, "editMessageText", {
-            chat_id: chatId,
-            message_id: messageId,
-            rich_message: { markdown },
-        });
+        await callRichMessageEdit(token, chatId, messageId, markdown);
     } catch (err) {
         if (isNotModifiedError(err)) return;
+        if (isRichMediaNoMediaFoundError(err)) {
+            const degraded = degradeRichMediaEmbeds(markdown);
+            if (degraded !== markdown) {
+                try {
+                    await callRichMessageEdit(token, chatId, messageId, degraded);
+                    return;
+                } catch (retryErr) {
+                    if (isNotModifiedError(retryErr)) return;
+                    throw retryErr;
+                }
+            }
+        }
         throw err;
     }
+}
+
+// The raw rich edit call (editMessageText with a rich_message field).
+async function callRichMessageEdit(token: string, chatId: string, messageId: number, markdown: string): Promise<void> {
+    await callBotJson(token, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        rich_message: { markdown },
+    });
 }
 
 // Edits a classic message to carry media (editMessageMedia). Used when a note gains an

@@ -23,6 +23,18 @@ export function isRichAttachmentRef(rawTarget: string): boolean {
     return /^tg:\/\/(?:photo|video|audio)\?id=/i.test(url);
 }
 
+// Rich Markdown renders HTTP(S) media embeds as inline media blocks that Telegram's
+// server downloads itself. When it can't fetch one (Bot API error
+// RICH_MESSAGE_*_NO_MEDIA_FOUND) the whole Rich Message fails, so callers retry with
+// the embeds degraded to plain links: `![alt](url)` → `[alt](url)`, the URL itself
+// becoming the link text when there's no alt. The media stays reachable, only the
+// inline block is lost. `tg://…?id=` references to uploaded attachments are left
+// alone — the server never fetches those.
+export function degradeRichMediaEmbeds(markdown: string): string {
+    return markdown.replace(/!\[([^\]]*)\]\(([^)]*)\)/g, (match, alt: string, target: string) =>
+        isRichEmbeddableUrl(target) ? `[${alt || target}](${target})` : match);
+}
+
 // Removes %% … %% and <!-- … --> comment regions (and any orphaned <!-- opener). Callers
 // that must keep comment-like text inside code go through stripCommentsPreservingCode.
 //

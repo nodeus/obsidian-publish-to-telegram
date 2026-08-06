@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mdToTelegramHtml, obsidianToRichMarkdown } from '../src/markdown';
+import { mdToTelegramHtml, obsidianToRichMarkdown, degradeRichMediaEmbeds } from '../src/markdown';
 
 // `expect(x).toBe(y)` over node:assert, so the ported test bodies stay unchanged.
 function expect(received: unknown) {
@@ -319,4 +319,45 @@ test('Rich: nothing is injected inside a container block', () => {
 test('Classic HTML still collapses the blank lines its own conversion introduces', () => {
   const markdown = 'first\n\n\n\nsecond';
   expect(mdToTelegramHtml(markdown)).toBe('first\n\nsecond');
+});
+
+// degradeRichMediaEmbeds — Rich Messages retry with web media embeds rewritten to plain
+// links when Telegram's server can't download one (RICH_MESSAGE_*_NO_MEDIA_FOUND).
+
+test('Degrade: an image embed without alt becomes a link whose text is the URL', () => {
+  expect(degradeRichMediaEmbeds('![](https://x.com/a.jpg)')).toBe('[https://x.com/a.jpg](https://x.com/a.jpg)');
+});
+
+test('Degrade: an image embed keeps its alt as the link text', () => {
+  expect(degradeRichMediaEmbeds('![photo](https://x.com/a.png)')).toBe('[photo](https://x.com/a.png)');
+});
+
+test('Degrade: video and audio embeds are degraded too', () => {
+  expect(degradeRichMediaEmbeds('![v](https://x.com/clip.mp4) ![a](https://x.com/song.ogg)'))
+    .toBe('[v](https://x.com/clip.mp4) [a](https://x.com/song.ogg)');
+});
+
+test('Degrade: an embed with a query string or fragment is degraded, keeping it', () => {
+  expect(degradeRichMediaEmbeds('![x](https://x.com/a.jpg?size=large#top)'))
+    .toBe('[x](https://x.com/a.jpg?size=large#top)');
+});
+
+test('Degrade: tg:// references to uploaded attachments are left alone', () => {
+  const ref = '![x](tg://photo?id=123)';
+  expect(degradeRichMediaEmbeds(ref)).toBe(ref);
+});
+
+test('Degrade: plain links and non-media embeds are left alone', () => {
+  const markdown = '[site](https://x.com) ![](https://x.com/page.html) ![[local image.png]]';
+  expect(degradeRichMediaEmbeds(markdown)).toBe(markdown);
+});
+
+test('Degrade: markdown with no rich media embeds is returned unchanged', () => {
+  const markdown = 'plain text\n\nwith [a link](https://x.com)';
+  expect(degradeRichMediaEmbeds(markdown)).toBe(markdown);
+});
+
+test('Degrade: an embed with a title in its target still degrades', () => {
+  expect(degradeRichMediaEmbeds('![photo](https://x.com/a.png "title")'))
+    .toBe('[photo](https://x.com/a.png "title")');
 });
