@@ -1,5 +1,36 @@
 # Changelog
 
+## 6.2.1
+
+### Content markers feature
+
+* **Post content markers.** A new feature allowing you to mark a specific portion of a note for publication using start and end markers. Text between `:::post-start-here` and `:::post-end-here` (configurable) will be published, while everything outside the markers is ignored. Markers can be set globally in the plugin settings or per-preset. Use the **Insert content markers** command from the editor context menu to quickly add markers to your note.
+
+## 6.2.0
+
+### UI/UX enhancements and bug fixes
+
+* The plugin settings were migrated to the declarative Obsidian 1.13.0 API — they are now discoverable through the settings search.
+* The minimum Obsidian version was raised to 1.13.0. Users on older versions still get plugin version 6.1.0.
+
+
+## 6.1.0
+
+### New features
+
+* **Attachments in comments.** Pre-written classic comments can now contain media and documents as well.
+* **Comments on scheduled posts.** Pre-written comments can now be scheduled along with the post when publishing to personal chats and groups.
+* **New option "Comments follow post settings".** Located in the general plugin settings: changing a post's settings automatically applies them to the comments.
+* **Comment settings.** Comments now have their own post settings bar.
+* **Attachment preview.** If one of the classic publishing methods is selected, the preview shows attachments as an album above or below the text — the way they will appear in Telegram and according to the post settings.
+
+### UI/UX enhancements and bug fixes
+
+* Fixed a bug where empty lines did not appear in rich-text messages.
+* The link preview is no longer shown for rich-text methods or for messages with attachments, and the preview placement setting is disabled in those cases.
+* Message cards in the advanced publishing settings now have headers numbering the posts and comments.
+* Pre-written comments are now shown as separate cards in the preview.
+
 ## 6.0.1
 
 ### Content markers feature

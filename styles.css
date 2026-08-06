@@ -7,7 +7,28 @@
     margin-bottom: 20px;
 }
 
-.telegram-bordered-setting.setting-item {
+/* Obsidian 1.13 renders the tab inside a setting group, and `.setting-group
+   .setting-item:not(.setting-item-heading)` strips the border, background, radius and
+   margin off every row inside it — which merges this tab's own cards into one slab. This
+   resets rows back to the flat separator style the layout below is built on. The rules
+   that follow re-assert the tab's own rows; they all outrank this one, so they must stay
+   below it in this file. */
+.telegram-settings-root .setting-item:not(.setting-item-heading) {
+    border: none;
+    border-top: var(--border-width) solid var(--background-modifier-border);
+    background-color: transparent;
+    border-radius: 0;
+    padding: var(--size-4-4) 0;
+    margin-bottom: 0;
+}
+
+/* The group's divider pseudo-element is inset to the group's padding, which does not
+   line up with anything once the group card is gone. */
+.telegram-settings-root .setting-item:not(.setting-item-heading)::before {
+    content: none;
+}
+
+.telegram-settings-root .setting-item.telegram-bordered-setting {
     border: 1px solid var(--background-modifier-border);
     border-radius: var(--setting-items-radius);
     background-color: var(--setting-items-background);
@@ -139,23 +160,23 @@ body .telegram-delete-button:hover {
 
 /* ── Preset fields ── */
 
-.telegram-method-setting.setting-item {
+.telegram-settings-root .setting-item.telegram-method-setting {
     padding: 16px 0;
     margin-bottom: 0;
 }
 
-.telegram-account-setting.setting-item {
+.telegram-settings-root .setting-item.telegram-account-setting {
     border-top: none;
     padding: 16px 0;
     margin-bottom: 0;
 }
 
-.telegram-secondary-setting.setting-item {
+.telegram-settings-root .setting-item.telegram-secondary-setting {
     padding: 16px 0;
     margin-bottom: 0;
 }
 
-.setting-item.telegram-bot-token-setting {
+.telegram-settings-root .setting-item.telegram-bot-token-setting {
     padding: 16px 0;
     margin-bottom: 0;
 }
@@ -166,7 +187,7 @@ body .telegram-delete-button:hover {
     min-width: 0;
 }
 
-.telegram-preset-default.setting-item {
+.telegram-settings-root .setting-item.telegram-preset-default {
     padding-top: 16px;
     padding-bottom: 16px;
     padding-left: 0px;
@@ -367,14 +388,35 @@ body .telegram-auth-actions .telegram-link-button.is-active:hover {
     display: none;
 }
 
-/* Collapsed anchor row for the declarative settings definition (Obsidian 1.13+):
-   invisible, but kept in the layout so the settings search can scroll to it. */
-.telegram-settings-anchor {
-    height: 0;
-    min-height: 0;
+/* Host row for the declarative settings definition (Obsidian 1.13+). The whole tab is
+   rendered inside this row because Obsidian strips anything else from the group's list
+   element, so the row itself is stripped of its setting-item chrome; its stock name and
+   description are hidden, since the renderer draws its own heading. The row stays the
+   scroll target for the settings search. */
+.telegram-settings-group .setting-item.telegram-settings-anchor {
+    display: block;
     padding: 0;
-    border: 0;
-    overflow: hidden;
+    border: none;
+    background-color: transparent;
+    border-radius: 0;
+    margin-bottom: 0;
+}
+
+.telegram-settings-group .setting-item.telegram-settings-anchor::before {
+    content: none;
+}
+
+.telegram-settings-anchor > .setting-item-info,
+.telegram-settings-anchor > .setting-item-control {
+    display: none;
+}
+
+/* Obsidian draws a group as a card. This tab draws its own cards inside it, so the
+   group's card is stripped back to a plain container. */
+.telegram-settings-group > .setting-items {
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
 }
 
 /* Narrow screens: tighten padding and stack the action buttons full-width. */
@@ -401,7 +443,7 @@ body .telegram-auth-actions .telegram-link-button.is-active:hover {
     margin-top: -24px;
 }
 
-.telegram-add-token-form .setting-item {
+.telegram-settings-root .telegram-add-token-form .setting-item {
     border: none;
     margin: 0;
     padding: 0;
@@ -736,62 +778,13 @@ body .telegram-auth-submit:disabled {
     color: var(--text-muted);
 }
 
-.telegram-multi-preset-item.is-disabled,
-.telegram-option-item.is-disabled {
+.telegram-multi-preset-item.is-disabled {
     opacity: 0.35;
     pointer-events: none;
     user-select: none;
 }
 
-.telegram-update-channel-hint {
-    font-size: var(--font-ui-smaller);
-    color: var(--text-accent);
-    margin-top: 4px;
-}
-
-.telegram-update-channel-hint.is-error {
-    color: var(--text-error);
-}
-
-/* ── Option rows ── */
-
-.telegram-option-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 16px 16px;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--setting-items-radius);
-    margin-bottom: 8px;
-}
-
-.telegram-option-text {
-    display: flex;
-    flex-direction: column;
-}
-
-.telegram-option-name {
-    font-size: var(--font-ui-medium);
-    color: var(--text-normal);
-}
-
-.telegram-option-desc {
-    font-size: var(--font-ui-smaller);
-    color: var(--text-muted);
-    margin-top: 4px;
-}
-
 /* ── Split post layout ── */
-
-/* Editing narrows the previews to the parts (and comments) the edit touches — the rest
-   are hidden rather than rebuilt, so their settings survive a change of selection. */
-.telegram-split-section.is-hidden,
-.telegram-split-post.is-hidden,
-.telegram-split-comments-header.is-hidden,
-.telegram-split-comment.is-hidden,
-.telegram-option-item.is-hidden {
-    display: none;
-}
 
 /* Each post is its own bordered card; the preview inside is separated from the
    button row only by a top border. overflow:hidden clips the preview (and the
@@ -803,27 +796,25 @@ body .telegram-auth-submit:disabled {
     overflow: hidden;
 }
 
-/* No wrapping: when the row overflows, the date pill and send toggle relocate to the
-   --bottom row under the preview instead (see the modal's per-post ResizeObserver). */
+/* Names the message a card previews — "Post", "Post 2", "Comment 1 for post 2". Shared by
+   post and comment cards so both are titled the same way, and sitting above the settings
+   row it caps the card the way the mode bar closes it off. */
+.telegram-split-card-header {
+    padding: 12px 16px;
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-semibold);
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+/* The circle buttons and the date pill wrap onto further lines when the card is too
+   narrow for one row; nothing relocates elsewhere. */
 .telegram-split-controls {
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 12px 12px;
-    flex-wrap: nowrap;
-    overflow: hidden;
-}
-
-.telegram-split-controls--bottom {
-    border-top: 1px solid var(--background-modifier-border);
-}
-
-.telegram-split-controls--bottom:empty {
-    display: none;
-}
-
-body .telegram-split-send-btn {
-    margin-left: auto;
+    flex-wrap: wrap;
 }
 
 body .telegram-split-circle-btn {
@@ -884,44 +875,35 @@ body .telegram-split-circle-btn.is-disabled {
     pointer-events: none;
 }
 
-.telegram-split-schedule-pill {
+/* Scheduling is a round button like its neighbours; position:relative anchors the native
+   datetime input it carries. */
+body .telegram-split-schedule-btn {
+    position: relative;
+}
+
+.telegram-split-schedule-icon {
     display: flex;
     align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 10px;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: 999px;
-    background-color: var(--background-primary);
 }
 
-.telegram-split-schedule-pill.is-disabled {
-    opacity: 0.35;
-    pointer-events: none;
-}
-
+/* The input exists only to own the picker and hold the value: invisible, and click-through so
+   taps land on the button (which opens the picker via showPicker). Deliberately NOT
+   display:none — showPicker needs a rendered box to anchor the popup to. */
 input.telegram-split-schedule-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
     border: none;
     background: transparent;
     box-shadow: none;
-    padding: 0;
-    height: 100%;
-    color: var(--text-normal);
-    font-size: var(--font-ui-smaller);
-    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
 }
 
 input.telegram-split-schedule-input:focus {
     box-shadow: none;
-}
-
-/* Match the native calendar indicator to the size of the row's lucide icons. */
-input.telegram-split-schedule-input::-webkit-calendar-picker-indicator {
-    width: var(--icon-size, 18px);
-    height: var(--icon-size, 18px);
-    padding: 0;
-    margin: 0;
-    cursor: pointer;
 }
 
 .telegram-split-preview {
@@ -947,33 +929,156 @@ input.telegram-split-schedule-input::-webkit-calendar-picker-indicator {
     max-height: calc(13.5em * var(--line-height-normal, 1.5));
 }
 
-/* ── Pre-written comment previews ── */
+/* ── Per-post mode toggle ── */
 
-.telegram-split-comments-header {
+/* The card's footer: a full-bleed bar of mode buttons closing off the message block, with the
+   edit target reading just above it. Its outer corners are clipped by the card's own
+   overflow:hidden, so nothing here needs a radius. */
+.telegram-split-mode-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     border-top: 1px solid var(--background-modifier-border);
-    padding: 12px 16px;
-    font-size: var(--font-ui-smaller);
-    font-weight: var(--font-semibold);
-    color: var(--text-muted);
-    border-bottom: 1px solid var(--background-modifier-border);
+    /* Containing block for the hint, which slides out from behind the bar. */
+    position: relative;
 }
 
-/* Indented from the left so the comments read as attached to, not part of, the post. */
-/* position:relative anchors the same expand fade bar the post preview uses; the
-   bottom padding gives the fade room and shrinks when nothing is clipped (.no-expand). */
-.telegram-split-comment {
+/* The buttons divide the bar evenly and are set apart by hairlines rather than by borders of
+   their own — align-items:stretch so those separators run the bar's full height.
+   Opaque and stacked above the hint, so the hint is simply hidden behind it when tucked away. */
+.telegram-split-mode-toggle {
+    display: flex;
+    align-items: stretch;
     position: relative;
+    z-index: 1;
+    background-color: var(--background-primary);
+}
+
+body .telegram-split-mode-option {
+    /* An explicit flex so the buttons split the bar evenly — and so Obsidian's mobile base
+       styles for plain <button>s can't impose their own growth. min-width:0 lets a long label
+       ellipsize instead of forcing the bar wider. */
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    cursor: pointer;
+}
+
+/* One hairline between neighbours — never on the outer edges, which the card supplies. */
+body .telegram-split-mode-option + .telegram-split-mode-option {
+    border-left: 1px solid var(--background-modifier-border);
+}
+
+body .telegram-split-mode-option:hover {
+    background-color: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+/* With the outlines gone the choice is carried by the accent colour and weight, plus a bar
+   along the footer's bottom edge — readable even where the hover tint happens to match. */
+body .telegram-split-mode-option.is-selected {
+    color: var(--interactive-accent-hover);
+    font-weight: var(--font-semibold);
+    background-color: var(--background-modifier-hover);
+    box-shadow: inset 0 -2px 0 0 var(--interactive-accent);
+}
+
+/* Labels ellipsize rather than widen the row; the icon beside them never shrinks. */
+.telegram-split-mode-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.telegram-split-mode-icon,
+.telegram-split-mode-caret {
+    display: flex;
+    align-items: center;
+}
+
+.telegram-split-mode-caret {
+    margin-inline-start: -2px;
+    opacity: 0.75;
+}
+
+/* Pinned like the circle buttons' icons: --icon-size varies by platform, and these icons
+   get flex-shrunk to width 0 on the tablet layout without the explicit box. */
+body .telegram-split-mode-option .svg-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    stroke: currentColor;
+    stroke-width: 2px;
+}
+
+/* Which message the "Edit" mode targets. It's out of the flow — anchored so its bottom edge
+   meets the top of the footer bar — so showing and hiding it never moves anything else; it
+   slides up out of the bar (and back behind it) instead. The bar's opaque background is what
+   conceals it while tucked away, and the row's own top border is the line between the two.
+   No text until a target is chosen: a missing choice is reported as a notice when publishing
+   is attempted, not as standing inline text. */
+.telegram-split-mode-hint {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    z-index: 0;
+    min-width: 0;
+    padding: 6px 16px;
+    border-top: 1px solid var(--background-modifier-border);
+    border-bottom: 1px solid var(--background-modifier-border);
+    background-color: var(--background-primary);
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+    transform: translateY(100%);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 180ms ease, opacity 180ms ease;
+}
+
+.telegram-split-mode-hint.is-visible {
+    transform: translateY(0);
+    opacity: 1;
+}
+
+/* ── Pre-written comment previews ── */
+
+/* Each pre-written comment is a card in its own right, built exactly like the post card —
+   a header, a settings row, a clamped preview and a mode footer — and carrying the same
+   16px gap, so a part and its comments read as one evenly spaced stack of messages rather
+   than a post followed by a bundle. */
+.telegram-split-comment {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    margin-bottom: 16px;
+    overflow: hidden;
+    background-color: var(--background-primary);
+}
+
+/* position:relative anchors the same expand fade bar the post preview uses; the bottom
+   padding gives the fade room and shrinks when nothing is clipped (.no-expand). */
+.telegram-split-comment-preview {
+    position: relative;
+    min-width: 0;
+    border-top: 1px solid var(--background-modifier-border);
     padding: 16px 16px 0px 16px;
     background-color: var(--background-primary);
 }
 
-.telegram-split-comment.no-expand {
-    padding-bottom: 12px;
-}
-
-.telegram-split-comment + .telegram-split-comment {
-    border-top: 1px solid var(--background-modifier-border);
-    padding-top: 12px;
+.telegram-split-comment-preview.no-expand {
+    padding-bottom: 6px;
 }
 
 .telegram-split-comment-content {
@@ -982,7 +1087,7 @@ input.telegram-split-schedule-input::-webkit-calendar-picker-indicator {
 }
 
 /* Expanded: square scrollable box, matching the post preview's behaviour. */
-.telegram-split-comment.is-expanded .telegram-split-comment-content {
+.telegram-split-comment-preview.is-expanded .telegram-split-comment-content {
     max-height: none;
     aspect-ratio: 1 / 1;
     overflow-y: auto;
@@ -1012,6 +1117,67 @@ input.telegram-split-schedule-input::-webkit-calendar-picker-indicator {
 
 .telegram-split-linkpreview.is-hidden {
     display: none;
+}
+
+/* Classic methods send a message's attachments as one album carrying the text as its caption,
+   not inline where the note puts them. The preview gathers them here and places the block above
+   or below the text to match, so the card reads the way the message will. */
+.telegram-split-media {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 3px;
+    margin: 6px 0;
+    border-radius: var(--radius-s);
+    overflow: hidden;
+}
+
+/* Several attachments go out as one album, which Telegram tiles rather than stacks. */
+.telegram-split-media.is-album {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.telegram-split-media.is-hidden {
+    display: none;
+}
+
+/* The paragraph an embed was lifted out of, left with nothing in it. */
+.telegram-split-preview-content p.is-emptied,
+.telegram-split-comment-content p.is-emptied {
+    display: none;
+}
+
+/* The embeds are moved in as Obsidian rendered them, so their own spacing has to go: inside the
+   album each one is a tile filling its cell. Obsidian wraps a wikilink embed in its own element,
+   which has to stretch too or the image inside it is sized to the wrapper instead of the cell. */
+.telegram-split-media > * {
+    display: block;
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+}
+
+.telegram-split-media img,
+.telegram-split-media video,
+.telegram-split-media .internal-embed img,
+.telegram-split-media .internal-embed video {
+    display: block;
+    width: 100%;
+    max-height: 180px;
+    object-fit: cover;
+    border-radius: var(--radius-s);
+}
+
+/* A lone attachment isn't tiled: Telegram gives a single photo the full width of the message and
+   lets its own proportions set the height. `height: auto` is what does that — `contain` inside a
+   fixed height would letterbox it, leaving the picture narrower than the card it sits in. The cap
+   is generous, and only a very tall photo reaches it (cropped, as Telegram crops those too). */
+.telegram-split-media:not(.is-album) img,
+.telegram-split-media:not(.is-album) video,
+.telegram-split-media:not(.is-album) .internal-embed img,
+.telegram-split-media:not(.is-album) .internal-embed video {
+    height: auto;
+    max-height: 320px;
+    object-fit: cover;
 }
 
 .telegram-split-linkpreview-text {
@@ -1049,8 +1215,9 @@ img.telegram-split-linkpreview-image {
     flex-shrink: 0;
 }
 
-/* The link chosen as the post's link-preview source. */
-body .telegram-split-preview-content a.is-preview-source {
+/* The link chosen as the message's link-preview source (post or comment). */
+body .telegram-split-preview-content a.is-preview-source,
+body .telegram-split-comment-content a.is-preview-source {
     background-color: var(--text-highlight-bg);
     border-radius: var(--radius-s);
     padding: 0 2px;
@@ -1083,7 +1250,7 @@ body .telegram-split-expand {
     right: 0;
     bottom: 0;
     width: 100%;
-    height: 40px;
+    height: 80px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1104,6 +1271,27 @@ body .telegram-split-expand .svg-icon {
     height: 20px;
 }
 
+/* ── Long-press tooltip (touch devices) ── */
+
+/* Shown after a long press on an icon control, since a touch screen produces no hover.
+   Deliberately not using Obsidian's `.tooltip` class: the mobile app suppresses those, so it
+   carries its own class and repeats the look with Obsidian's own tooltip variables.
+   Positioned from the control's viewport rect, hence `fixed`. */
+.telegram-touch-tooltip {
+    position: fixed;
+    z-index: var(--layer-tooltip);
+    max-width: 70vw;
+    width: max-content;
+    padding: var(--size-2-2) var(--size-4-2);
+    border-radius: var(--radius-s);
+    background-color: var(--background-modifier-message);
+    color: var(--text-on-accent);
+    font-size: var(--font-ui-smaller);
+    line-height: var(--line-height-tight);
+    text-align: center;
+    pointer-events: none;
+}
+
 /* ── Footer buttons ── */
 
 .telegram-modal-buttons {
@@ -1113,16 +1301,13 @@ body .telegram-split-expand .svg-icon {
     margin-top: 16px;
 }
 
-.telegram-modal-buttons .mod-cta {
+/* Only a lone CTA fills the row. The confirmation modal pairs a cancel button with a
+   destructive CTA, and those two must sit side by side. */
+.telegram-modal-buttons .mod-cta:only-child {
     width: 100%;
 }
 
 @media (max-width: 520px) {
-    .telegram-option-item.telegram-option-item--edit {
-        flex-direction: column;
-        align-items: flex-start;
-    }
-
     .telegram-modal-buttons {
         margin-bottom: 16px;
     }

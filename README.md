@@ -2,7 +2,7 @@
 
 English | [Русский](https://github.com/pan4ratte/obsidian-publish-to-telegram/blob/main/README_RU.md)
 
-This plugin allows you to post notes directly to Telegram channels, groups and personal messages with different presets. Standard Telegram formatting, rich-text formatting, as well as media and document attachments are supported. Advanced publishing settings allow you to schedule posts, edit posts and comments and more.
+Post notes directly to Telegram channels, groups, forum topics and personal messages, as your own account or as a bot. Standard and rich-text Telegram formatting, media and document attachments, and custom emoji are supported. Advanced publishing settings let you preview every message, schedule it, split a note into several posts, and edit what you already published.
 
 <div align="center">
   <img src="media/1-cover.png"width="100%" />
@@ -16,44 +16,49 @@ This plugin allows you to post notes directly to Telegram channels, groups and p
 
 ## Features
 
-1. Create presets to post to different channels, groups, forum topics and personal messages:
+### 1. Publishing notes to any chat
 
-    * A preset can hold multiple target chats at once.
-    * Four optional publication methods: by account, by account with rich-text formatting, by bot, or by bot with rich-text formatting. Each method has its own features and limitations.
-    * Search field that loads the chat list if authorization is complete and an account is picked.
-    * Option to enter target chat `@username` or `ID` manually.
+Create presets for channels, groups, forum topics and personal messages. A single preset can hold several target chats, and you can search through your chat list after authorization or enter a `@username` or `ID` manually. A default preset lets you publish instantly with a single hotkey.
 
-2. Post in different ways: with hotkeys, command palette and context menus, as well as through advanced publishing settings menu.
+<div align="center">
+  <img src="media/2-presets.png"width="100%" />
+</div>
 
-3. Advanced publishing settings allow to:
+### 2. Four publishing methods
 
-    * Make a one-time post without a saved preset.
-    * Post with preset, using alternative publication method.
-  	* Post without sound.
-  	* Post with attached media under the text.
-    * Schedule the publication.
-    * Send the post when the recipient comes online.
-    * Set publishing options for each split post separately.
-    * Choose the link preview source, move the preview above the text or disable it.
-    * Edit already existing posts or pre-written comments.
+As your account, as a bot, or either of them with rich-text formatting. The method can be saved in a preset or an alternative one picked in the advanced publishing settings. You can also make a one-time post without a preset at all. Publishing is available with a hotkey, the command palette, the file context menu or the advanced publishing settings.
 
-4. Photo, video, audio, album and document attachments.
+### 3. Full support for Telegram formatting
 
-5. Publish pre-written commentaries to the post discussion (or as replies to the message if it was posted in a group or sent to a user).
+Not only standard formatting is supported, but rich-text elements as well: accordions, centered quotes, references, LaTeX formulas, maps, collages and slideshows. Attachments are available too — photo, video, audio, albums and documents. An emoji bar with search mirrors Telegram's categories and loads the custom packs added to your account. `\split` markers and rich-text formatting elements are inserted straight from the note editor's context menu.
 
-6. Set up a default preset to post quickly with it.
+<div align="center">
+  <img src="media/3-formatting.png"width="100%" />
+</div>
 
-7. Option to enable automatic posts and comments links saving to the note's properties.   
+### 4. Splitting notes into several posts
 
-8. Publish multiple posts in a row from a single note using a special command that splits the note's text into separate posts.
+Publish several posts in a row from a single note and attach pre-written comments to them, which land in the post's discussion — or become replies to the message, if it is published in a group or in personal messages.
 
-9. Insert `\split` markers and rich-text formatting elements straight from the note's editor context menu.
+### 5. Preview and settings for every post
 
-10. Insert content markers to publish only a specific portion of your note.
+The advanced publishing settings show every message the way Telegram will render it, attachment placement and link preview included. For every post you can set: silent publishing, attachments below the text, the link preview's source and placement, scheduled publishing, sending when the recipient comes online, as well as specify whether it is published, edited or skipped.
 
-11. Insert emoji — including custom Telegram emoji from an emoji bar in the note editor.
+<div align="center">
+  <img src="media/4-advanced.png"width="100%" />
+</div>
 
-11. Detailed user guide in the plugin settings with detailed description of all features and supported formatting options.
+### 6. Editing posts and comments
+
+Edit posts and comments right from the note they were published from. To do that, enable automatic saving of post links to the note's properties.
+
+### 7. Publishing a specific part of a note
+
+You can mark a specific portion of a note for publication using start and end markers. Text between `:::post-start-here` and `:::post-end-here` (configurable) will be published, while everything outside the markers is ignored. Markers can be set globally in the plugin settings or per-preset. Use the **Insert content markers** command from the editor context menu to quickly add markers to your note.
+
+---
+
+**A detailed user guide with setup walkthroughs and a description of every feature and every supported formatting option is available right in the plugin settings and can be opened from the command palette.**
 
 
 ## Installation
@@ -448,41 +453,53 @@ A couple of notes:
 
 * If a comment on a post is published in a group or in personal messages, it will appear as a regular reply to a message.
 
-* If you split the note into multiple posts (see above), you can attach the comments to each of the posts. To do that, place .md-embeds before the corresponding marker.  
+* If you split the note into multiple posts (see above), you can attach the comments to each of the posts. To do that, place .md-embeds before the corresponding marker.
+
+* A comment can carry attachments of its own: media and documents from the comment note are sent together with its text.
+
+* Comments can be scheduled together with the post when publishing to a personal chat or a group. That is not possible in a channel with a discussion group: until the post is actually published there is nothing to reply to in the discussion, and the plugin will tell you so without sending anything.
 
 * All comments are published with a slight delay.
 
-* For now, it is not possible to schedule pre-written comments.
-
 ## 7. Advanced publishing settings
 
-You can open an advanced publishing settings window with command palette (`Ctrl + P`) by typing "Publish to Telegram: Publish with advanced settings". In that settings window you can choose to:
+You can open an advanced publishing settings window with command palette (`Ctrl + P`) by typing "Publish to Telegram: Publish with advanced settings". The advanced settings let you choose presets, configure the posts and see their preview.
 
-* Make a one-time post without a saved preset.
+### 7.1 Choosing a preset and a method
 
-* Post with notification without sound (the "Always publish silently" option in the plugin settings makes this the default).
+* The "Post without a preset" section lets you make a one-time post by picking the target chats, the author and the publishing method by hand, without saving a preset.
 
-* Post with attached media under the text.
+* Below it is the list of saved presets, and for each of them you can choose the default publishing method or an alternative one.
 
-* Schedule the publication.
+### 7.2 Post previews
 
-* Send the post when the recipient comes online (only for the "Account" publishing methods).
+A preview is shown for the post and for the pre-written comments. If the note is split into several posts, each of them is shown. The preview also lets you fine-tune every publication:
 
-* Move the link preview above the text or disable it.
+* Publish with a soundless notification.
 
-* Preview the posts before publishing. A preview is shown for every post:
+* Move the attachments below the text.
 
-    * When post splitting is used, each post gets its own settings row.
+* Set the link preview placement: below the text, above the text, or disabled.
 
-    * The send button in the row selects which posts will be published. It works only when the note contains a `\split` command.
+* Send the message when the recipient comes online (only for the "Account" publishing methods).
 
-    * Click a link in the preview window to make it the source of Telegram's link preview (while Ctrl+Click opens the link). The resulting preview is shown right in the post.
+* Schedule the publication (only for the "Account" publishing methods). Only comments have no date, they are published together with their post.
 
-* Edit already existing posts or pre-written comments. Links are stored in the `tg_posts` and `tg_comments` properties, that are filled automatically if the corresponding option is enabled in the settings. You can also create them and fill manually. A few things to know about editing:
+The "Comments follow post settings" option in the plugin settings repeats the changes of the post settings on its comments. A setting you change on the comment itself stays individual.
 
-    * The post is always edited **in its original style** — a rich-text post stays rich and a classic post stays classic, regardless of which preset you edit it with (auto-detected for the “Account” methods). A post published in a forum topic can be edited too; when you pick its link, the topic’s name is shown next to the group/channel name.
+**The preview** shows the message the way Telegram will render it:
 
-    * Editing a **rich-text** post can add *local* media as well — photos, videos, GIFs and audio are uploaded and appear inline, exactly as when publishing, even if the post was originally text-only. Local *documents* still can’t be embedded in a rich message (see the rich-text formatting section above).
+* When one of the classic publishing methods is selected, attachments are lifted out of the text and shown as an album above or below it — depending on the "Attachments below the text" setting.
+
+* Click a link in the preview window to make it the source of Telegram's link preview (while Ctrl+Click opens the link). The resulting link preview is loaded right in the window.
+
+Also, the publishing settings let you specify whether a post will be published, edited or ignored on publication (the last one is only available when there are several posts in one note).
+
+### 7.3 Editing
+
+Links to published messages are stored in the note's `tg_posts` and `tg_comments` properties, that are filled automatically if the corresponding option is enabled in the settings. You can also create them and fill manually.
+
+An important note: a post is always edited *in its original style* — a rich-text post stays rich-text and a classic post stays classic, regardless of which preset you edit it with.
 
 ## 8. Limits
 
