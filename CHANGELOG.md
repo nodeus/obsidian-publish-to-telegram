@@ -1,11 +1,5 @@
 # Changelog
 
-## 6.2.2
-
-### Bug fixes
-
-* Fixed a bug where publishing with the "bot + rich" method failed with the `RICH_MESSAGE_PHOTO_NO_MEDIA_FOUND` error when the note contained a remote image or video embed that Telegram's server could not download. Such media blocks are now posted as regular links, and the message is published normally.
-
 ## 6.2.1
 
 ### Content markers feature
