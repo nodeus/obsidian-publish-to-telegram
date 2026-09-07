@@ -42,11 +42,37 @@ Users can wrap a portion of a note with configurable markers (`:::post-start-her
 
 ```bash
 npm install          # Install dependencies
-npm run build        # Build plugin (esbuild, production mode)
-npm run dev          # Build in dev/watch mode
+npm run dev          # Build in dev/watch mode (outputs to ./main.js)
+npm run build        # Build production (outputs to ./main.js)
+npm run release      # Build release bundle (outputs to ./fork-release/vX.Y.Z/)
 npm test             # Run tests (builds test files + runs node --test)
 npm run lint         # Run ESLint
 ```
+
+## Build Outputs
+
+| Command | Output | Purpose |
+|---------|--------|---------|
+| `npm run dev` | `./main.js` | Development (watch mode, unminified) |
+| `npm run build` | `./main.js` | Production (minified, for Obsidian plugin store) |
+| `npm run release` | `./fork-release/vX.Y.Z/` | Full release bundle (minified + docs) |
+
+### Release bundle structure
+
+`fork-release/vX.Y.Z/` contains everything needed for a manual install:
+- `main.js` — bundled plugin
+- `manifest.json` — Obsidian manifest
+- `styles.css` — plugin CSS
+- `CHANGELOG.md` / `CHANGELOG_RU.md` — changelogs
+- `README.md` / `README_RU.md` — documentation
+- `USER_GUIDE.md` / `USER_GUIDE_RU.md` — user guides
+
+### How esbuild output path works
+
+`esbuild.config.mjs` parses `--outdir` from CLI args:
+- No `--outdir` → uses `outfile: "main.js"` (root)
+- With `--outdir <dir>` → uses `outdir: <dir>`, esbuild outputs `main.js` inside it
+- The `release` script passes `--outdir fork-release/vX.Y.Z` and copies docs via a Node.js one-liner
 
 ## Project Structure
 
