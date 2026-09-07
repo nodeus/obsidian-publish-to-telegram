@@ -1,7 +1,7 @@
 {
   "name": "obsidian-publish-to-telegram",
-  "version": "6.2.1",
-  "description": "Allows you to post notes directly to Telegram channels, groups and personal messages with different presets and advanced publishing settings.",
+  "version": "6.2.2",
+  "description": "Post notes directly to Telegram channels, groups and personal messages with different presets and advanced publishing settings.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
@@ -25,9 +25,9 @@
     "typescript-eslint": "^8.60.1"
   },
   "dependencies": {
-    "@mtcute/html-parser": "^0.31.0",
-    "@mtcute/wasm": "^0.31.0",
-    "@mtcute/web": "^0.31.0",
+    "@mtcute/html-parser": "^0.32.1",
+    "@mtcute/wasm": "^0.32.0",
+    "@mtcute/web": "^0.32.1",
     "@types/qrcode": "^1.5.6",
     "assert": "^2.1.0",
     "buffer": "^6.0.3",

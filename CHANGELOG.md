@@ -6,6 +6,16 @@
 
 * **Post content markers.** A new feature allowing you to mark a specific portion of a note for publication using start and end markers. Text between `:::post-start-here` and `:::post-end-here` (configurable) will be published, while everything outside the markers is ignored. Markers can be set globally in the plugin settings or per-preset. Use the **Insert content markers** command from the editor context menu to quickly add markers to your note.
 
+### UI/UX enhancements and bug fixes
+
+* The authentication bar has been redesigned, and new animations were added.
+* The post preview has been improved: it now better reflects how a post will look after publishing, depending on the selected publishing method.
+* Animations were added to various elements of the advanced publishing menu.
+* The UI of presets has been improved.
+* Fixed a bug when a link selected in the preview window squeezed the link icon into the text.
+* Fixed a bug when the settings page scrolled automatically when a preset was created.
+* Fixed the vertical centering of the vanilla Obsidian options.
+
 ## 6.2.0
 
 ### UI/UX enhancements and bug fixes
@@ -30,12 +40,6 @@
 * The link preview is no longer shown for rich-text methods or for messages with attachments, and the preview placement setting is disabled in those cases.
 * Message cards in the advanced publishing settings now have headers numbering the posts and comments.
 * Pre-written comments are now shown as separate cards in the preview.
-
-## 6.0.1
-
-### Content markers feature
-
-* **Post content markers.** A new feature allowing you to mark a specific portion of a note for publication using start and end markers. Text between `:::post-start-here` and `:::post-end-here` (configurable) will be published, while everything outside the markers is ignored. Markers can be set globally in the plugin settings or per-preset. Use the **Insert content markers** command from the editor context menu to quickly add markers to your note.
 
 ## 6.0.0
 

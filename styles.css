@@ -28,6 +28,32 @@
     content: none;
 }
 
+/* Obsidian 1.13 top-aligns a row's controls (`.setting-item` switched to
+   `align-items: flex-start`), so a toggle or dropdown hangs level with the name while the
+   description runs on below it. Every option row in this tab carries a description, so the
+   control is centred against the whole info block instead. The add-token row is left alone:
+   it stacks its own label / input / buttons on narrow screens, where centring would stop the
+   control from filling the row. */
+.telegram-settings-root .setting-item:not(.setting-item-heading):not(.telegram-add-token-input) > .setting-item-control {
+    align-self: center;
+}
+
+/* Obsidian gives a row's control block the same `flex: 1 1 auto` as the name/description
+   block beside it, so a switch a few dozen pixels wide ends up in a container that claims an
+   even share of the row's spare width — half of it on a wide pane — while the text wraps early
+   in what's left. Pinning the container's flex basis to its own content sizes it to the switch
+   and hands the rest back to the text; the switch stays at the row's right edge, where the
+   built-in `justify-content: flex-end` already puts it.
+
+   `max-content` rather than the shorter `flex: 0 0 auto`, and the shrink factor stays at 1:
+   this tab renders inside a `.setting-item` (the search anchor), and rows nested there resolve
+   their flex base sizes intrinsically — a control that cannot shrink then takes the whole row
+   and squeezes the name and description to zero width, leaving an empty card with a switch
+   floating in it. `mod-toggle` is Obsidian's own marker for a row built with addToggle(). */
+.telegram-settings-root .setting-item.mod-toggle > .setting-item-control {
+    flex: 0 1 max-content;
+}
+
 .telegram-settings-root .setting-item.telegram-bordered-setting {
     border: 1px solid var(--background-modifier-border);
     border-radius: var(--setting-items-radius);
@@ -117,9 +143,7 @@ body .telegram-link-button:hover {
     display: flex;
     justify-content: space-between;
     align-items: top;
-    margin-bottom: 12px;
     padding-bottom: 8px;
-    border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .telegram-header-title-container {
@@ -166,7 +190,6 @@ body .telegram-delete-button:hover {
 }
 
 .telegram-settings-root .setting-item.telegram-account-setting {
-    border-top: none;
     padding: 16px 0;
     margin-bottom: 0;
 }
@@ -189,10 +212,17 @@ body .telegram-delete-button:hover {
 
 .telegram-settings-root .setting-item.telegram-preset-default {
     padding-top: 16px;
-    padding-bottom: 16px;
+    padding-bottom: 8px;
     padding-left: 0px;
     padding-right: 0px;
     margin-bottom: 0px;
+}
+
+/* Every option in a preset is separated from the one above it by the row's own top border.
+   The chat picker is the exception at both ends: its bordered search field already reads as a
+   divider, so the row that follows it drops its border rather than doubling up. */
+.telegram-settings-root .telegram-chat-picker + .setting-item:not(.setting-item-heading) {
+    border-top: none;
 }
 
 /* ─── Settings: chat picker ────────────────────────────────────────────────────── */
@@ -327,46 +357,117 @@ body .telegram-delete-button:hover {
 
 /* ── Status bar ── */
 
+/* The bar is one segmented card rather than a row of outlined buttons: each action fills the
+   card edge to edge and top to bottom, and the card's own border is the only outline. Nothing
+   is padded here — the segments carry the padding, so their hover fill reaches the card's
+   sides; overflow:hidden keeps it inside the rounded corners. */
 .telegram-auth-status {
     position: relative;
     z-index: 1;
     border: 1px solid var(--background-modifier-border);
     border-radius: var(--setting-items-radius);
     background-color: var(--setting-items-background);
-    padding: 16px 24px;
+    overflow: hidden;
     display: flex;
-    align-items: center;
-    justify-content: flex-end;
+    align-items: stretch;
     margin-bottom: 8px;
+    transition: border-radius 120ms ease;
 }
 
+/* The dividers are this element's background showing through 1px gaps, so the segments stay
+   separated however they wrap — vertical hairlines along a row, horizontal ones between rows —
+   without any segment carrying a border of its own. */
 .telegram-auth-actions {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+    align-items: stretch;
+    gap: 1px;
+    background-color: var(--background-modifier-border);
     width: 100%;
 }
 
-.telegram-auth-actions .telegram-link-button {
+/* Flat, full-height segments. The shared .telegram-link-button rules put a border back on
+   hover, which would both outline the segment and shift the row by a pixel, so the reset
+   covers the hover state too. */
+body .telegram-auth-actions .telegram-link-button,
+body .telegram-auth-actions .telegram-link-button:hover {
     flex: 1 1 auto;
     min-width: max-content;
     display: flex;
     align-items: center;
     justify-content: center;
     white-space: nowrap;
+    position: relative;
+    height: auto;
+    padding: 16px 12px 14px;
+    border: none;
+    /* The strip the underline occupies is always reserved, so opening a panel never resizes
+       the segment; the underline itself is drawn into it by ::after. */
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    box-shadow: none;
+    transition: background-color 120ms ease, color 120ms ease;
 }
 
-/* Highlight the button whose inline panel is currently open */
-body .telegram-auth-actions .telegram-link-button.is-active {
+/* The accent underline is one element for the whole bar rather than a border on each segment,
+   so switching tabs slides it across instead of swapping one line for another — the eye follows
+   a single line from the old tab to the new one. The renderer measures the active segment and
+   writes left/top/width here (see the auth bar in gui.ts); the reserved 2px strip at the bottom
+   of every segment is exactly where it lands. */
+.telegram-auth-indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 2px;
     background-color: var(--interactive-accent);
-    color: var(--text-on-accent);
-    border-color: var(--interactive-accent);
+    opacity: 0;
+    pointer-events: none;
+    transition: left 200ms ease, top 200ms ease, width 200ms ease, opacity 140ms ease;
 }
 
+.telegram-auth-indicator.is-visible {
+    opacity: 1;
+}
+
+/* Placement that isn't a move between two lit tabs — the first open, a resized pane, a
+   rewrapped bar — puts the line where it belongs instead of travelling there. The fade is kept
+   so it still arrives softly. */
+.telegram-auth-indicator.is-instant {
+    transition: opacity 140ms ease;
+}
+
+/* Opaque, so the divider background only shows in the gaps between segments. */
+body .telegram-auth-actions .telegram-link-button {
+    background-color: var(--setting-items-background);
+}
+
+/* Hover tints the label (and its icon, which inherits the colour) accent over a soft fill. */
+body .telegram-auth-actions .telegram-link-button:hover {
+    background-color: var(--background-modifier-hover);
+    color: var(--text-accent);
+}
+
+/* The segment whose inline panel is open is marked by that underline instead of a fill, so it
+   reads as the tab the panel below belongs to. The fill is pinned back to the card's own colour
+   so hovering the open segment doesn't shade it either. */
+body .telegram-auth-actions .telegram-link-button.is-active,
 body .telegram-auth-actions .telegram-link-button.is-active:hover {
-    background-color: var(--interactive-accent-hover);
-    border-color: var(--interactive-accent-hover);
+    background-color: var(--setting-items-background);
+    color: var(--text-accent);
+}
+
+/* With a panel open the bar runs straight into it, so the bottom corners square off — timed
+   with the panel sliding out from under it. */
+.telegram-auth-status.is-open {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+/* The segments drop their box-shadow, which is also what Obsidian draws focus rings with, so
+   keyboard focus is redrawn inset — an outer ring would be clipped by the card. */
+body .telegram-auth-actions .telegram-link-button:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
 }
 
 .telegram-btn-icon {
@@ -378,6 +479,42 @@ body .telegram-auth-actions .telegram-link-button.is-active:hover {
 .telegram-btn-icon .svg-icon {
     width: 16px;
     height: 16px;
+}
+
+/* The area the auth panels open into, and the one element whose height is animated (see
+   watchAuthStage in gui.ts). It has to clip, or a panel taller than the height it is animating
+   towards would be drawn over the settings below for the length of the fold.
+
+   Clipping is why it carries the offset the cards used to apply alone: each of them tucks 24px
+   up under the bar with a negative top margin, and clipping at the stage's own top edge would
+   cut that overlap off, leaving the card floating in a gap instead of joining the bar. Pulling
+   the stage up by the same 24px and giving the space back as padding puts the clip edge exactly
+   where the top of a card is — nothing is clipped, and the layout is what it was: an empty
+   stage is 24px tall against a -24px margin, which is no height at all. */
+.telegram-auth-stage {
+    box-sizing: border-box;
+    margin-top: -24px;
+    padding-top: 24px;
+    overflow: hidden;
+    /* Its own stacking context, so a card on its way out can be lifted above the one replacing
+       it without also rising above the bar the panels tuck under. */
+    position: relative;
+    z-index: 0;
+    /* The contents are laid out once and only clipped differently from frame to frame, so
+       containment lets the browser skip re-laying them out as the height runs. What is below
+       the stage still reflows — that is what growing a box in the flow means — which is the
+       reason this is kept short. */
+    contain: layout paint;
+    /* Decelerating, but without the long crawl at the end that reads as the panel still
+       catching up after it should have arrived. */
+    transition: height 150ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* Its own height, always, since this is what the height above is measured from. `flow-root`
+   keeps the cards' negative top margins inside it — collapsing out through the top would move
+   the element rather than size it, and the measurement would be of the wrong box. */
+.telegram-auth-stage-inner {
+    display: flow-root;
 }
 
 .telegram-auth-inline {
@@ -419,14 +556,27 @@ body .telegram-auth-actions .telegram-link-button.is-active:hover {
     border-radius: 0;
 }
 
-/* Narrow screens: tighten padding and stack the action buttons full-width. */
-@media (max-width: 520px) {
-    .telegram-auth-status {
-        padding: 12px;
-    }
+.telegram-settings-group .setting-item.telegram-settings-anchor::before {
+    content: none;
+}
 
-    .telegram-auth-actions .telegram-link-button {
-        flex: 1 1 100%;
+.telegram-settings-anchor > .setting-item-info,
+.telegram-settings-anchor > .setting-item-control {
+    display: none;
+}
+
+/* Obsidian draws a group as a card. This tab draws its own cards inside it, so the
+   group's card is stripped back to a plain container. */
+.telegram-settings-group > .setting-items {
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
+}
+
+/* Narrow screens: stack the segments, which turns the hairlines between them horizontal. */
+@media (max-width: 520px) {
+    .telegram-auth-actions {
+        flex-direction: column;
     }
 }
 
@@ -709,6 +859,112 @@ body .telegram-auth-submit:disabled {
     width: 100%;
 }
 
+/* ── Motion ── */
+
+/* Panels slide out from under the bar instead of snapping into place. Each one builds a fresh
+   card when it opens — and the login flow builds one per step — so the animation plays on
+   insertion: opening a segment, switching between segments, and stepping through the login all
+   get the same slide. The cards sit behind the bar (z-index 0 against its 1), so the offset
+   start is hidden underneath it. */
+@keyframes telegram-auth-card-in {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.telegram-auth-card,
+.telegram-add-token-form,
+.telegram-credentials-card {
+    animation: telegram-auth-card-in 130ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* Taking the place of a card already on screen, not opening into empty space: the space is
+   there and the card is simply the one standing in it now, so it fades up where it is instead
+   of sliding out from under a bar it was never behind. Overriding the name alone keeps the
+   timing shared with the entrance above. */
+@keyframes telegram-auth-card-fade {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+.telegram-auth-card.is-switched,
+.telegram-add-token-form.is-switched,
+.telegram-credentials-card.is-switched {
+    animation-name: telegram-auth-card-fade;
+}
+
+/* A panel closing for good leaves the way it came, back under the bar. `forwards` keeps it gone
+   for the last frames, and nothing on a card that is leaving is clickable any more. The card is
+   thrown away when this has run (AUTH_PANEL_EXIT_MS in gui.ts). */
+@keyframes telegram-auth-card-out {
+    from {
+        opacity: 1;
+        transform: translateY(0);
+    }
+
+    to {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+}
+
+/* Out of the flow and above the rest, so the panel replacing it is built underneath at once
+   rather than waiting its turn. No offsets: an absolutely positioned box without them stays
+   where it would have been, which is exactly where it already is. */
+.telegram-auth-stage .is-leaving {
+    position: absolute;
+    inset-inline: 0;
+    z-index: 1;
+    animation: telegram-auth-card-out 90ms ease-in forwards;
+    pointer-events: none;
+}
+
+/* Being replaced rather than closed: it fades where it stands, since sliding back under the bar
+   would send it the one way the card taking its place is not coming from. */
+.telegram-auth-stage .is-leaving.is-crossfade {
+    animation-name: telegram-auth-card-fade-out;
+}
+
+@keyframes telegram-auth-card-fade-out {
+    from {
+        opacity: 1;
+    }
+
+    to {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .telegram-auth-card,
+    .telegram-add-token-form,
+    .telegram-credentials-card,
+    .telegram-auth-stage .is-leaving {
+        animation: none;
+    }
+
+    .telegram-auth-status,
+    .telegram-auth-indicator,
+    .telegram-auth-indicator.is-instant,
+    body .telegram-auth-actions .telegram-link-button,
+    .telegram-auth-stage,
+    .telegram-multi-preset-methods,
+    .telegram-multi-preset-methods.is-open {
+        transition: none;
+    }
+}
+
 /* ─── Advanced publishing modal ────────────────────────────────────────────────── */
 
 .telegram-modal-heading {
@@ -752,18 +1008,63 @@ body .telegram-auth-submit:disabled {
     color: var(--text-normal);
 }
 
-/* Per-preset method picker, revealed under the row when the preset is toggled on. */
+/* Per-preset method picker, revealed under the row when the preset is toggled on.
+   Only one preset can be on at a time, so toggling one plays both halves at once: the
+   picker under the preset just switched off folds away while the new one opens.
+
+   The reveal is a single-row grid whose track goes 0fr → 1fr. That is what lets a block
+   of unknown height be transitioned at all — `height: auto` is not interpolable, and a
+   max-height guess either clips a long list or slows a short one down. Everything that
+   separates the picker from the row above it (the top margin, padding and rule) collapses
+   on the same curve, so a closed picker takes up no space and leaves no stray line.
+
+   The options live in the inner element: it is the one that clips, and its own height stays
+   at its natural value throughout, so the toggles inside never reflow mid-animation. */
 .telegram-multi-preset-methods {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0 solid var(--background-modifier-border);
+    opacity: 0;
+    /* Discrete, so it holds until the fold has finished: a closed picker is out of the tab
+       order, which `overflow: hidden` alone would not do. */
+    visibility: hidden;
+    transition:
+        grid-template-rows 180ms ease,
+        margin-top 180ms ease,
+        padding-top 180ms ease,
+        border-top-width 180ms ease,
+        opacity 120ms ease,
+        visibility 0s linear 180ms;
+}
+
+.telegram-multi-preset-methods.is-open {
+    grid-template-rows: 1fr;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top-width: 1px;
+    opacity: 1;
+    visibility: visible;
+    /* Opening, the fade waits for the fold to be under way — the options read as arriving
+       in the space that opened for them rather than through the row above. */
+    transition:
+        grid-template-rows 180ms ease,
+        margin-top 180ms ease,
+        padding-top 180ms ease,
+        border-top-width 180ms ease,
+        opacity 140ms ease 60ms,
+        visibility 0s;
+}
+
+.telegram-multi-preset-methods-inner {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid var(--background-modifier-border);
-}
-
-.telegram-multi-preset-methods.is-hidden {
-    display: none;
+    overflow: hidden;
+    /* A grid item's automatic minimum size is its content, which would keep the row from
+       ever shrinking below full height. */
+    min-height: 0;
 }
 
 .telegram-preset-method-option {
@@ -837,6 +1138,21 @@ body .telegram-split-circle-btn {
     color: var(--icon-color, var(--text-muted));
     cursor: pointer;
     box-shadow: none;
+    /* Every state these buttons report — on, off, unavailable — is a colour change, so they
+       all cross-fade on one curve. Short: the row is a set of switches, and a switch that
+       takes its time reads as lag rather than as polish. */
+    transition:
+        background-color 130ms ease,
+        border-color 130ms ease,
+        color 130ms ease,
+        opacity 130ms ease,
+        transform 90ms ease;
+}
+
+/* Presses give a little under the finger, and spring back faster than they went in. */
+body .telegram-split-circle-btn:active {
+    transform: scale(0.9);
+    transition-duration: 60ms;
 }
 
 /* Pin the icon size too, so it never depends on Obsidian's platform-varying --icon-size. */
@@ -873,6 +1189,46 @@ body .telegram-split-circle-btn.is-active {
 body .telegram-split-circle-btn.is-disabled {
     opacity: 0.35;
     pointer-events: none;
+}
+
+/* A button whose icon reports its state swaps that icon outright (swapIcon in gui.ts). The
+   incoming one grows in from just under full size — enough to catch the eye at a glance down
+   the row, not so much that it reads as a bounce. */
+@keyframes telegram-icon-swap {
+    from {
+        opacity: 0;
+        transform: scale(0.55);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+body .telegram-split-circle-btn .svg-icon.telegram-icon-swap {
+    animation: telegram-icon-swap 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body .telegram-split-circle-btn {
+        transition: none;
+    }
+
+    body .telegram-split-circle-btn:active {
+        transform: none;
+    }
+
+    body .telegram-split-circle-btn .svg-icon.telegram-icon-swap {
+        animation: none;
+    }
+
+    body .telegram-split-mode-option,
+    .telegram-split-linkpreview,
+    .telegram-split-linkpreview.is-hidden,
+    body .telegram-split-preview-content a[href],
+    body .telegram-split-comment-content a[href] {
+        transition: none;
+    }
 }
 
 /* Scheduling is a round button like its neighbours; position:relative anchors the native
@@ -973,6 +1329,14 @@ body .telegram-split-mode-option {
     color: var(--text-muted);
     font-size: var(--font-ui-smaller);
     cursor: pointer;
+    /* The mode is a setting like the ones in the row above, so its selection settles on the
+       same curve. The accent bar is the slower of the two: it grows out of nothing (box-shadow
+       animates up from `none`), which needs a beat longer to read as a bar sliding in than the
+       tint does to read as a tint. Weight is left out — it steps rather than interpolates. */
+    transition:
+        background-color 130ms ease,
+        color 130ms ease,
+        box-shadow 170ms ease;
 }
 
 /* One hairline between neighbours — never on the outer edges, which the card supplies. */
@@ -1104,19 +1468,57 @@ body .telegram-split-mode-option .svg-icon {
 
 /* ── In-preview link-preview card (imitates Telegram's webpage preview) ── */
 
+/* Choosing a link unfolds the card the same way the preset method picker unfolds: a single-row
+   grid going 0fr → 1fr, which is what lets a card of unknown height (its description and image
+   arrive later, over the network) be animated without measuring it. The outer element only
+   folds; the card itself is the inner one. */
+/* The card the whole way out: everything that gives it a box — the padding, the accent bar,
+   the background — belongs to this element, and the inner one only holds the content.
+   Padding and border on the INNER element would be the one thing this fold cannot close over:
+   a grid item's minimum contribution counts its own padding and border, so the track could
+   never size below them, leaving an empty strip of card sitting in the text. Out here they
+   are the container's own, and they collapse with everything else. */
 .telegram-split-linkpreview {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    display: grid;
+    grid-template-rows: 1fr;
     margin: 6px 0;
     padding: 6px 10px;
     border-left: 3px solid var(--interactive-accent);
     border-radius: var(--radius-s);
     background-color: var(--background-secondary);
+    opacity: 1;
+    transition:
+        grid-template-rows 200ms ease,
+        margin 200ms ease,
+        padding 200ms ease,
+        border-left-width 200ms ease,
+        opacity 150ms ease 50ms;
 }
 
 .telegram-split-linkpreview.is-hidden {
-    display: none;
+    grid-template-rows: 0fr;
+    margin: 0;
+    padding: 0;
+    border-left-width: 0;
+    opacity: 0;
+    /* Folding away, the fade leads instead of trailing: the card is gone before the gap it
+       leaves finishes closing, so the text closes over nothing. */
+    transition:
+        grid-template-rows 200ms ease,
+        margin 200ms ease,
+        padding 200ms ease,
+        border-left-width 200ms ease,
+        opacity 120ms ease;
+}
+
+.telegram-split-linkpreview-body {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    overflow: hidden;
+    /* A grid item's automatic minimum size is its content, which would stop the row from
+       shrinking below the card's full height. */
+    min-height: 0;
 }
 
 /* Classic methods send a message's attachments as one album carrying the text as its caption,
@@ -1215,12 +1617,128 @@ img.telegram-split-linkpreview-image {
     flex-shrink: 0;
 }
 
-/* The link chosen as the message's link-preview source (post or comment). */
+/* Classic methods have no headings: every level is sent as bold text on a line of its own, so
+   `# Title` and `#### Title` arrive identical. The preview drops its headings to plain bold body
+   text to match — same size, weight and spacing as a paragraph, with the heading decoration some
+   themes add (rules, small-caps, accent colours) taken back off. Rich Messages keep real
+   headings, so the class is only on the content while a classic method is chosen. */
+.telegram-split-preview-content.is-classic-text :is(h1, h2, h3, h4, h5, h6),
+.telegram-split-comment-content.is-classic-text :is(h1, h2, h3, h4, h5, h6) {
+    font-family: inherit;
+    font-size: inherit;
+    font-style: inherit;
+    font-variant: inherit;
+    font-weight: var(--bold-weight, 600);
+    line-height: inherit;
+    letter-spacing: inherit;
+    text-transform: none;
+    color: var(--text-normal);
+    border: none;
+    padding: 0;
+    margin: var(--p-spacing, 1rem) 0;
+}
+
+/* Lists: a classic message has no list markup either. mdToTelegramHtml rewrites every
+   unordered marker to a literal "• ", leaves ordered items as the plain numbers the note
+   wrote, and keeps a task item's brackets as text — so what arrives is ordinary lines at
+   the note's own indentation, with no hanging indent and no theme bullet. */
+.telegram-split-preview-content.is-classic-text :is(ul, ol),
+.telegram-split-comment-content.is-classic-text :is(ul, ol) {
+    padding-inline-start: 0;
+    list-style: none;
+}
+
+/* Nested levels: classic sends the note's leading whitespace as literal spaces, which is a
+   far smaller step in than the hanging indent a rendered list uses. */
+.telegram-split-preview-content.is-classic-text li > :is(ul, ol),
+.telegram-split-comment-content.is-classic-text li > :is(ul, ol) {
+    padding-inline-start: 2ch;
+}
+
+.telegram-split-preview-content.is-classic-text ul > li::before,
+.telegram-split-comment-content.is-classic-text ul > li::before {
+    content: "• ";
+}
+
+/* An ordered list keeps its numbers, but flush with the text the way a typed "1." is —
+   `inside` puts the marker in the line box instead of the margin. */
+.telegram-split-preview-content.is-classic-text ol,
+.telegram-split-comment-content.is-classic-text ol {
+    list-style: decimal inside;
+}
+
+/* Task items: the checkbox is Obsidian's rendering of `- [ ]`, which classic sends as those
+   literal characters. Obsidian marks the state on the item as data-task ("x", "/", any
+   custom status); the base rule covers the unchecked item, whose value is blank. */
+.telegram-split-preview-content.is-classic-text .task-list-item-checkbox,
+.telegram-split-comment-content.is-classic-text .task-list-item-checkbox {
+    display: none;
+}
+
+.telegram-split-preview-content.is-classic-text li.task-list-item::before,
+.telegram-split-comment-content.is-classic-text li.task-list-item::before {
+    content: "• [ ] ";
+}
+
+.telegram-split-preview-content.is-classic-text li.task-list-item[data-task]:not([data-task=""]):not([data-task=" "])::before,
+.telegram-split-comment-content.is-classic-text li.task-list-item[data-task]:not([data-task=""]):not([data-task=" "])::before {
+    content: "• [" attr(data-task) "] ";
+}
+
+/* A loose list item wraps its text in a paragraph, which would drop the marker onto a line of
+   its own. Only the first one joins the marker; the rest keep their own lines, as the message
+   will have them. */
+.telegram-split-preview-content.is-classic-text li > p,
+.telegram-split-comment-content.is-classic-text li > p {
+    display: inline;
+    margin: 0;
+}
+
+.telegram-split-preview-content.is-classic-text li > p + p,
+.telegram-split-comment-content.is-classic-text li > p + p {
+    display: block;
+}
+
+/* Blocks a classic message carries as plain text rather than as structure, each swapped in
+   for the rendered original while such a method is chosen (see collectPlainSwaps in gui.ts):
+
+     - a table, whose markdown goes out untouched and reads as the pipes and dashes it was
+       typed with;
+     - a divider, which becomes a run of box-drawing characters as long as the marker written
+       — a few characters sitting in the text, not a rule spanning the message. */
+.telegram-split-plaintable,
+.telegram-split-plainrule {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: var(--p-spacing, 1rem) 0;
+}
+
+.telegram-split-plaintable.is-hidden,
+.telegram-split-plainrule.is-hidden,
+.telegram-split-realblock.is-hidden {
+    display: none;
+}
+
+/* The link chosen as the message's link-preview source (post or comment). The highlight
+   is widened with side box-shadows rather than padding: padding would override the right
+   padding Obsidian reserves on `.external-link` for its icon (squeezing the icon into the
+   text) and would shift the text following the link every time a choice is made. The
+   shadows are offset sideways only — a spread would grow the highlight vertically too,
+   which reads as a heavy block behind a single line of text. */
+/* Every web link in a preview is selectable, so they all carry the highlight's transition —
+   the one being chosen fades in as the previous one fades out. */
+body .telegram-split-preview-content a[href],
+body .telegram-split-comment-content a[href] {
+    transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
 body .telegram-split-preview-content a.is-preview-source,
 body .telegram-split-comment-content a.is-preview-source {
     background-color: var(--text-highlight-bg);
     border-radius: var(--radius-s);
-    padding: 0 2px;
+    box-shadow: 2px 0 0 var(--text-highlight-bg), -2px 0 0 var(--text-highlight-bg);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
 }
 
 .telegram-split-preview-content > :first-child {
