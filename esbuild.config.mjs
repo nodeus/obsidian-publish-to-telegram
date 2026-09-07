@@ -1,6 +1,16 @@
 import esbuild from "esbuild";
+import { existsSync, mkdirSync } from "fs";
 
 const prod = process.argv[2] === "production";
+
+// Parse --outdir from args (e.g. --outdir fork-release/v6.2.2)
+const outdirIdx = process.argv.indexOf("--outdir");
+const outdir = outdirIdx !== -1 ? process.argv[outdirIdx + 1] : null;
+
+// Ensure outdir exists if specified
+if (outdir && !existsSync(outdir)) {
+    mkdirSync(outdir, { recursive: true });
+}
 
 const nodeStubPlugin = {
     name: "node-stubs",
@@ -46,7 +56,8 @@ const context = await esbuild.context({
     // Emit non-ASCII literally instead of as \uXXXX escapes. The bundled emoji set and the
     // localized strings are mostly non-ASCII, and escaping them triples their size.
     charset: "utf8",
-    outfile: "main.js",
+    outfile: outdir ? undefined : "main.js",
+    outdir: outdir || undefined,
     minify: prod,
     define: {
         global: "globalThis",
