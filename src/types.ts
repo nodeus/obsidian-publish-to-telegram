@@ -57,6 +57,21 @@ export interface CommentOptions {
     linkPreviewDisabled?: boolean;  // suppress the link preview entirely (wins over the two above)
 }
 
+// Per-comment publish options for the pre-written comments (embedded .md notes) that ride
+// along with a part, index-aligned to that part's md embeds. A comment is a reply, so only what
+// a reply can carry is here: an unselected comment is skipped, and each sent comment uses its
+// own values instead of the part's. No scheduled date of its own — a comment goes out with the
+// post it replies to — but "send when online" is a property of the reply itself.
+export interface CommentOptions {
+    selected: boolean;
+    silent: boolean;
+    attachUnderText?: boolean;      // place the comment's media below its text
+    sendWhenOnline?: boolean;       // deliver the comment when the recipient comes online (personal chats)
+    linkPreviewUrl?: string;        // URL whose link preview the comment should render
+    linkPreviewAboveText?: boolean; // render the link preview above the comment text
+    linkPreviewDisabled?: boolean;  // suppress the link preview entirely (wins over the two above)
+}
+
 // Per-part publish options chosen in the advanced modal's split layout, index-aligned to
 // parseSplitPosts order. When provided to a send path, unselected parts are skipped and each
 // sent part uses its own silent/attachments/schedule values instead of the publish-wide ones.

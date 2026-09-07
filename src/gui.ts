@@ -20,6 +20,11 @@ const REVOKE_TIMEOUT_MS = 8000;
 const IDENTITY_ATTEMPTS = 3;
 const IDENTITY_RETRY_DELAY_MS = 1000;
 
+// How long a leaving auth panel stays on screen fading out. Must match the
+// `telegram-auth-card-out` animation in styles.css. It no longer holds anything up — the panel
+// replacing it is built at once — so it only decides when the spent card is thrown away.
+const AUTH_PANEL_EXIT_MS = 90;
+
 // Official lucide "link-2-off" path data (24×24, scaled to Obsidian's 100×100 icon
 // viewBox). Registered on demand because Obsidian's bundled lucide set lacks this icon.
 const LINK_2_OFF_ICON = `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(4.1667)"><path d="M9 17H7A5 5 0 0 1 7 7"/><path d="M15 7h2a5 5 0 0 1 4 8"/><line x1="8" y1="12" x2="12" y2="12"/><line x1="2" y1="2" x2="22" y2="22"/></g>`;
@@ -95,10 +100,38 @@ function enableLongPressTooltip(el: HTMLElement): void {
     el.addEventListener("touchcancel", cancel, { passive: true });
 }
 
+// setIcon replaces an element's SVG outright, so a button whose icon reports its state — the
+// bell that becomes a struck-through bell, the link preview that becomes a broken link — would
+// swap it with a hard cut. This animates the incoming icon instead.
+//
+// The class goes on the SVG setIcon has just created, which is a brand-new element every time,
+// so the animation replays on its own: no removing a class and forcing a reflow to restart it.
+// The icon already in place is left untouched — the appliers that call this run on every repaint
+// of the settings row (a neighbouring button changing, a method being picked), and re-animating
+// an unchanged icon would make the whole row flicker. The first icon a button is given is its
+// initial state rather than a change, so it arrives unannounced too.
+function swapIcon(el: HTMLElement, icon: string): void {
+    const previous = el.dataset.tgIcon;
+    if (previous === icon) return;
+    el.dataset.tgIcon = icon;
+    setIcon(el, icon);
+    if (previous !== undefined) el.querySelector("svg")?.classList.add("telegram-icon-swap");
+}
+
 // Wraps an async handler so it can be used where a void-returning callback is
 // expected (e.g. addEventListener); the returned promise is explicitly discarded.
 function voidListener<E extends Event = Event>(handler: (evt: E) => Promise<void>): (evt: E) => void {
     return (evt: E) => { void handler(evt); };
+}
+
+// The nearest ancestor that actually scrolls `el` — the settings pane, or the modal content
+// when the same UI is drawn inside a modal. Returns null when nothing above it scrolls.
+function scrollParentOf(el: HTMLElement): HTMLElement | null {
+    for (let node = el.parentElement; node; node = node.parentElement) {
+        const overflowY = getComputedStyle(node).overflowY;
+        if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) return node;
+    }
+    return null;
 }
 
 // ─── Channel resolution helpers ───────────────────────────────────────────────
@@ -194,15 +227,19 @@ interface CardRow {
     previewMode: "default" | "top" | "off";
     linkPreviewUrl: string | null;
     updateLinkPreviewCard: () => void;
-    // Set while the chosen method is a classic one, which sends attachments as an album rather
-    // than inline — the preview then lays them out that way. Unset for rich methods and while
-    // no method is chosen at all, where the note's own inline layout is what's shown.
-    classicMedia: boolean;
+    // Set while the chosen method is a classic one, which differs from a Rich Message in two
+    // ways the preview mirrors: attachments go out as an album rather than inline, and headings
+    // are downgraded to bold text. Unset for rich methods and while no method is chosen at all,
+    // where the note's own layout is what's shown.
+    classicMethod: boolean;
     // Whether this message carries attachments at all, known once its preview has rendered.
     // A message with media has no room for a web preview — the media is what its one media
     // slot holds — so the link-preview options don't apply to it.
     hasMedia: boolean;
     updateMediaPlacement: () => void;
+    // Repaints the previewed text for the chosen method — currently the heading downgrade a
+    // classic method applies. Late-bound, like the other preview updaters.
+    updateTextStyle: () => void;
     onlineOn: boolean;
     scheduleValue: string;
     // Method-conflict flags + visual re-appliers. A blocked control LOOKS reset (no active
@@ -501,7 +538,7 @@ export class MultiPresetModal extends Modal {
         const anyRich = methods.some(isRichMethod);
         for (const row of this.allCards()) {
             row.richBlocked = anyRich;
-            row.classicMedia = methods.length > 0 && !anyRich;
+            row.classicMethod = methods.length > 0 && !anyRich;
             row.applyRichState();
         }
     }
@@ -528,7 +565,7 @@ export class MultiPresetModal extends Modal {
         for (const r of this.channelRows) {
             const on = r.id === id;
             r.toggle.setValue(on);
-            r.methodsEl.toggleClass("is-hidden", !on);
+            r.methodsEl.toggleClass("is-open", on);
         }
         this.updatingPresets = false;
         this.updateScheduleState();
@@ -1063,7 +1100,10 @@ export class MultiPresetModal extends Modal {
                 links: this.splitPosts.length === 1 ? this.storedPostLinks : post.links,
                 previewCls: "telegram-split-preview",
                 contentCls: "telegram-split-preview-content",
-                render: contentEl => MarkdownRenderer.render(this.app, cleaned, contentEl, this.file.path, this.splitRenderComponent),
+                render: async contentEl => {
+                    await MarkdownRenderer.render(this.app, cleaned, contentEl, this.file.path, this.splitRenderComponent);
+                    return cleaned;
+                },
             });
 
             // A comment's header numbers it within its post and, on a split note, names that
@@ -1105,13 +1145,15 @@ export class MultiPresetModal extends Modal {
                     contentCls: "telegram-split-comment-content",
                     render: async contentEl => {
                         const raw = await this.app.vault.cachedRead(commentFile);
+                        const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
                         await MarkdownRenderer.render(
                             this.app,
-                            raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, ""),
+                            body,
                             contentEl,
                             commentFile.path,
                             this.splitRenderComponent,
                         );
+                        return body;
                     },
                 }));
             }
@@ -1132,7 +1174,9 @@ export class MultiPresetModal extends Modal {
         previewCls: string;
         contentCls: string;
         embedIndex?: number;
-        render: (contentEl: HTMLElement) => Promise<void>;
+        // Renders the message's markdown into the element and returns that markdown: the
+        // classic preview needs the source to size its thematic breaks (collectPlainSwaps).
+        render: (contentEl: HTMLElement) => Promise<string>;
     }): CardRow {
         const { parent, kind, links } = params;
         const isPost = kind === "post";
@@ -1150,9 +1194,10 @@ export class MultiPresetModal extends Modal {
             previewMode: "default",
             updateLinkPreviewCard: () => {},
             linkPreviewUrl: null,
-            classicMedia: false,
+            classicMethod: false,
             hasMedia: false,
             updateMediaPlacement: () => {},
+            updateTextStyle: () => {},
             onlineOn: false,
             scheduleValue: "",
             richBlocked: false,
@@ -1173,7 +1218,7 @@ export class MultiPresetModal extends Modal {
         enableLongPressTooltip(silentBtn);
         const applySilent = () => {
             const effective = row.silentOn && !row.editBlocked && !row.ignoreBlocked;
-            setIcon(silentBtn, effective ? "bell-off" : "bell");
+            swapIcon(silentBtn, effective ? "bell-off" : "bell");
             silentBtn.toggleClass("is-active", effective);
         };
         applySilent(); // reflects the "Always publish silently" default
@@ -1210,7 +1255,7 @@ export class MultiPresetModal extends Modal {
         const applyPreviewMode = () => {
             const mode = row.richBlocked || row.editBlocked || row.ignoreBlocked || row.hasMedia
                 ? "default" : row.previewMode;
-            setIcon(previewModeBtn, mode === "off" ? "link-2-off" : "panel-top-close");
+            swapIcon(previewModeBtn, mode === "off" ? "link-2-off" : "panel-top-close");
             setTooltip(previewModeBtn, mode === "top" ? t.ADVANCED_CARD_PREVIEW_TOP_TOOLTIP
                 : mode === "off" ? t.ADVANCED_CARD_PREVIEW_OFF_TOOLTIP
                 : t.ADVANCED_CARD_PREVIEW_DEFAULT_TOOLTIP);
@@ -1317,6 +1362,9 @@ export class MultiPresetModal extends Modal {
             previewModeBtn.toggleClass("is-disabled", row.richBlocked || row.editBlocked || row.ignoreBlocked || row.hasMedia);
             applyAttach();
             applyPreviewMode();
+            // The method also decides how the text itself reads (headings). Late-bound —
+            // a noop until the preview block below is built.
+            row.updateTextStyle();
         };
         // A scheduled date is the one option a comment genuinely can't hold: it is sent as a
         // reply to its post, so it goes out when the post does. "Send when online" is a
@@ -1352,6 +1400,16 @@ export class MultiPresetModal extends Modal {
         // It lives INSIDE the text flow (previewContentEl) so it clamps and scrolls with
         // the content; hidden until a link is selected, moved above/below the text by mode.
         const linkCardEl = previewContentEl.createDiv("telegram-split-linkpreview is-hidden");
+        // Two elements again, for the same reason the preset method picker needs two: the outer
+        // one is the single-row grid that folds (see styles.css), the inner one is the card
+        // itself and does the clipping. Everything the card is built from goes in the inner one,
+        // which is also what gets emptied when the chosen link changes.
+        const linkCardBodyEl = linkCardEl.createDiv("telegram-split-linkpreview-body");
+        // The fold changes the content height over its whole run, so the clamp is measured
+        // again once it has settled — the check at the start of the fold reads the old height.
+        linkCardEl.addEventListener("transitionend", evt => {
+            if (evt.target === linkCardEl && evt.propertyName === "grid-template-rows") refreshExpand();
+        });
         // A classic method doesn't keep attachments where the note puts them: they go out as one
         // album carrying the text as its caption, above the text or below it depending on the
         // attachment setting. The preview mirrors that by lifting the note's embeds out of the
@@ -1362,6 +1420,10 @@ export class MultiPresetModal extends Modal {
         // Every embed, each with an anchor left where it sits in the text so the inline layout
         // can be restored when the method changes back.
         const mediaNodes: Array<{ el: HTMLElement; anchor: Comment }> = [];
+        // Every block a classic method sends as ordinary text — a table, a thematic break —
+        // paired with the plain-text twin that stands in for it while such a method is chosen.
+        // The two swap places on every method change; see collectPlainSwaps.
+        const plainSwaps: Array<{ el: HTMLElement; plain: HTMLElement }> = [];
         const expandBtn = previewEl.createEl("button", { cls: "telegram-split-expand", attr: { type: "button" } });
         enableLongPressTooltip(expandBtn);
         setIcon(expandBtn, "chevron-down");
@@ -1397,13 +1459,59 @@ export class MultiPresetModal extends Modal {
             row.hasMedia = mediaNodes.length > 0;
         };
 
+        // Builds the plain-text stand-ins, once, after the markdown is on the page. Two blocks
+        // come out of mdToTelegramHtml as text rather than as structure:
+        //
+        //   - a table matches none of its rules at all, so the note's markdown reaches Telegram
+        //     verbatim and reads there as the pipes and dashes it was written with. The twin
+        //     rebuilds those lines from the rendered cells, header delimiter row included — that
+        //     row is not a row of the table, it is what made the first one a header.
+        //   - a thematic break becomes a run of box-drawing characters exactly as long as the
+        //     marker the note wrote (`---` is three, `*****` is five), sitting in the text rather
+        //     than spanning the message. An <hr> carries no length of its own, so the lengths are
+        //     read off the source in order; a rule the scan does not reach falls back to three.
+        const collectPlainSwaps = (source: string) => {
+            const swap = (el: HTMLElement, cls: string, text: string) => {
+                el.addClass("telegram-split-realblock");
+                const plain = createDiv({ cls: `${cls} is-hidden`, text });
+                el.after(plain);
+                plainSwaps.push({ el, plain });
+            };
+
+            previewContentEl.querySelectorAll("table").forEach(table => {
+                if (linkCardEl.contains(table)) return;
+                const lines: string[] = [];
+                Array.from(table.rows).forEach((tr, i) => {
+                    const cells = Array.from(tr.cells).map(c => (c.textContent ?? "").trim());
+                    lines.push(`| ${cells.join(" | ")} |`);
+                    if (i === 0 && tr.cells[0]?.tagName === "TH") {
+                        lines.push(`| ${cells.map(() => "---").join(" | ")} |`);
+                    }
+                });
+                // Obsidian may wrap the table in a scroll shell, which has to go with it —
+                // hiding the table alone would leave the wrapper's own box behind.
+                swap(table.closest<HTMLElement>(".table-wrapper") ?? table, "telegram-split-plaintable", lines.join("\n"));
+            });
+
+            // The marker lengths, in the order the rules appear. Fenced code is dropped first:
+            // the converter stashes it away before rewriting thematic breaks, and Obsidian
+            // renders no rule for it either, so a dashed line inside a fence counts for neither.
+            const ruleLengths = Array.from(
+                source.replace(/```[\s\S]*?```/g, "").matchAll(/^[ \t]*([-_*])\1{2,}[ \t]*$/gm),
+                m => m[0].trim().length,
+            );
+            previewContentEl.querySelectorAll("hr").forEach((hr, i) => {
+                swap(hr, "telegram-split-plainrule", "\u2500".repeat(ruleLengths[i] ?? 3));
+            });
+        };
+
         // Puts the embeds where the chosen method will: gathered into one album block above or
         // below the text (classic), or back inline exactly where the note has them (rich, or no
         // method chosen). Album placement follows the same flag the send path uses — the
         // attachment button reading "Attachments below the text".
         row.updateMediaPlacement = () => {
             if (mediaNodes.length === 0) return;
-            const asAlbum = row.classicMedia;
+            const asAlbum = row.classicMethod;
             if (asAlbum) {
                 for (const { el } of mediaNodes) mediaEl.appendChild(el);
                 mediaEl.toggleClass("is-album", mediaNodes.length > 1);
@@ -1421,6 +1529,23 @@ export class MultiPresetModal extends Modal {
                 "is-emptied",
                 asAlbum && !p.textContent?.trim() && !p.querySelector("img, video, audio, .internal-embed"),
             ));
+            window.requestAnimationFrame(refreshExpand);
+        };
+
+        // Telegram's classic message formats carry no block structure beyond line breaks, so
+        // mdToTelegramHtml flattens all of it: every heading level becomes bold text on a line
+        // of its own (`# Title` and `#### Title` come out identical), unordered markers become a
+        // literal "• ", ordered ones stay as the plain numbers the note wrote, and a table is
+        // passed through untouched as its own pipe-and-dash text. The preview reproduces the
+        // first three with styling (see styles.css) and the last by swapping each table for its
+        // plain-text twin. A Rich Message keeps all of it, and with no method chosen there is
+        // nothing to predict, so both are left reading as the note does.
+        row.updateTextStyle = () => {
+            previewContentEl.toggleClass("is-classic-text", row.classicMethod);
+            for (const { el, plain } of plainSwaps) {
+                el.toggleClass("is-hidden", row.classicMethod);
+                plain.toggleClass("is-hidden", !row.classicMethod);
+            }
             window.requestAnimationFrame(refreshExpand);
         };
 
@@ -1456,16 +1581,41 @@ export class MultiPresetModal extends Modal {
                 window.requestAnimationFrame(refreshExpand);
                 return;
             }
-            linkCardEl.removeClass("is-hidden");
             // In the text flow: first child of the content in "top" mode, last otherwise —
             // so it scrolls (and clamps) together with the text.
-            if (mode === "top") previewContentEl.insertBefore(linkCardEl, previewContentEl.firstChild);
-            else previewContentEl.appendChild(linkCardEl);
+            //
+            // Positioned before it is unfolded, and only when it is not already in place.
+            // Moving a node is a remove and a re-insert, which throws away any transition
+            // running on it: unfolding first would have the move that follows cut the fold off
+            // at its first frame — which is every time the card is shown after being hidden
+            // somewhere else in the text.
+            const wantTop = mode === "top";
+            let moved = false;
+            if (wantTop && previewContentEl.firstChild !== linkCardEl) {
+                previewContentEl.insertBefore(linkCardEl, previewContentEl.firstChild);
+                moved = true;
+            } else if (!wantTop && previewContentEl.lastChild !== linkCardEl) {
+                previewContentEl.appendChild(linkCardEl);
+                moved = true;
+            }
+            // The card always arrives with a fold, wherever it arrives from. A move is a remove
+            // and a re-insert, which leaves the element with no previously computed style — and
+            // a transition needs a value to start from, so on its own the card would simply be
+            // there at full height. So it is put into the collapsed state (already the case
+            // when it was hidden, the point of it when the move is a change of side while it is
+            // on screen), its geometry is read back to have that state computed, and only then
+            // is it unfolded. Reading is skipped when nothing moved: the card has been sitting
+            // in the layout for frames already and transitions from where it is.
+            if (moved) {
+                linkCardEl.addClass("is-hidden");
+                linkCardEl.getBoundingClientRect();
+            }
+            linkCardEl.removeClass("is-hidden");
             window.requestAnimationFrame(refreshExpand);
             if (cardUrl === url) return;
             cardUrl = url;
-            linkCardEl.empty();
-            const textEl = linkCardEl.createDiv("telegram-split-linkpreview-text");
+            linkCardBodyEl.empty();
+            const textEl = linkCardBodyEl.createDiv("telegram-split-linkpreview-text");
             const siteEl = textEl.createDiv({ cls: "telegram-split-linkpreview-site", text: new URL(url).hostname.replace(/^www\./, "") });
             const titleEl = textEl.createDiv({ cls: "telegram-split-linkpreview-title", text: url });
             void this.fetchLinkPreview(url).then(data => {
@@ -1474,7 +1624,7 @@ export class MultiPresetModal extends Modal {
                 if (data.title) titleEl.setText(data.title);
                 if (data.description) textEl.createDiv({ cls: "telegram-split-linkpreview-desc", text: data.description });
                 if (data.image) {
-                    const img = linkCardEl.createEl("img", { cls: "telegram-split-linkpreview-image" });
+                    const img = linkCardBodyEl.createEl("img", { cls: "telegram-split-linkpreview-image" });
                     img.src = data.image;
                     img.addEventListener("error", () => img.remove());
                 }
@@ -1507,7 +1657,7 @@ export class MultiPresetModal extends Modal {
         }, { capture: true });
 
         void params.render(previewContentEl)
-            .then(() => window.requestAnimationFrame(() => {
+            .then(source => window.requestAnimationFrame(() => {
                 // Explain the click behaviour on every selectable web link.
                 previewContentEl.querySelectorAll<HTMLAnchorElement>("a").forEach(a => {
                     if (/^https?:\/\//i.test(a.getAttribute("href") ?? "")) setTooltip(a, t.ADVANCED_CARD_LINK_TOOLTIP);
@@ -1516,6 +1666,7 @@ export class MultiPresetModal extends Modal {
                 // settled — which decides both how the media is laid out and whether the
                 // link-preview options apply at all, so the whole state is re-applied.
                 collectMediaNodes();
+                collectPlainSwaps(source);
                 row.applyRichState();
                 refreshExpand();
             }));
@@ -1673,7 +1824,11 @@ export class MultiPresetModal extends Modal {
             // like a radio group — exactly one method stays selected — and is revealed only
             // while the preset itself is toggled on. The preset's configured method is
             // labelled "Default (…)", pinned to the top of the list, and selected initially.
+            // Two elements, because the reveal is animated: the outer one is a single-row grid
+            // whose track grows from 0fr to 1fr (see styles.css), and the inner one holds the
+            // options and does the clipping while that track is short of full height.
             const methodsEl = itemEl.createDiv("telegram-multi-preset-methods");
+            const methodsInnerEl = methodsEl.createDiv("telegram-multi-preset-methods-inner");
             const row = { id: channel.id, container: itemEl, toggle: null as unknown as ToggleComponent, method: defaultMethod, methodsEl };
 
             const allowedMethods = availableMethods(channel);
@@ -1695,7 +1850,7 @@ export class MultiPresetModal extends Modal {
 
             for (const [value, label] of orderedMethods) {
                 const isDefault = value === defaultMethod;
-                const optEl = methodsEl.createDiv("telegram-preset-method-option");
+                const optEl = methodsInnerEl.createDiv("telegram-preset-method-option");
                 optEl.createSpan({
                     text: isDefault ? t.ADVANCED_METHOD_DEFAULT.replace("{method}", label) : label,
                     cls: "telegram-preset-method-label",
@@ -1712,7 +1867,7 @@ export class MultiPresetModal extends Modal {
                 methodToggles.push({ method: value, toggle: mToggle });
             }
 
-            methodsEl.toggleClass("is-hidden", !isPreToggled);
+            methodsEl.toggleClass("is-open", isPreToggled);
 
             // Only one preset can be selected at a time: toggling one on clears the rest.
             const toggle = new ToggleComponent(headerEl.createDiv("telegram-multi-preset-control"))
@@ -1907,6 +2062,14 @@ export class TelegramSettingTab extends PluginSettingTab {
     private dialogsByAccount = new Map<string, { fetch: Promise<DialogData[]>; loading: boolean }>();
     // Persisted across re-renders so the credentials card stays open after edits.
     private credentialsCardOpen = false;
+    // Pending hand-off between two auth panels: the timer that builds the incoming panel once
+    // the outgoing one has finished leaving. See the auth bar in render().
+    private inlineSwapTimer: number | null = null;
+    // Keeps the sliding tab underline aligned when the bar itself changes size — a resized
+    // settings pane, a bar that rewraps, or the first layout after the tab becomes visible.
+    private authIndicatorObserver: ResizeObserver | null = null;
+    // Animates the height of the area the auth panels open into. See openAuthStage.
+    private authStageObserver: ResizeObserver | null = null;
     // Container the tab last rendered into; re-renders target it so the declarative
     // wrapper stays stable. See render()/rerender().
     private renderRoot: HTMLElement | null = null;
@@ -1933,7 +2096,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                 aliases: [
                     t.SECTION_GENERAL, t.SECTION_PRESETS, t.SETTING_PRESETS_INTRO_TITLE,
                     t.SETTING_SAVE_POST_LINKS_NAME, t.SETTING_MD_EMBEDS_AS_COMMENTS_NAME,
-                    t.SETTING_ALWAYS_SILENT_NAME, t.SETTING_POST_START_MARKER_NAME, t.SETTING_POST_END_MARKER_NAME,
+                    t.SETTING_ALWAYS_SILENT_NAME,
                     t.SETTING_CREATE_PRESET_BTN, t.USER_GUIDE_TITLE,
                     t.AUTH_LOGIN_BTN, t.AUTH_ADD_ACCOUNT_BTN, t.AUTH_ADD_BOT_TOKEN_BTN,
                     t.AUTH_MANAGE_CREDENTIALS_BTN,
@@ -1962,10 +2125,32 @@ export class TelegramSettingTab extends PluginSettingTab {
     // created, keeping the declarative wrapper and search anchor intact without
     // touching the update() API.
     private rerender(): void {
-        if (this.renderRoot) this.render(this.renderRoot);
+        const root = this.renderRoot;
+        if (!root) return;
+        // The re-render empties the root before rebuilding it, which momentarily collapses the
+        // tab to nothing and makes the settings pane clamp its scroll offset to the shrunken
+        // content — the view then sits wherever the clamp left it (adding a preset would throw
+        // the user back to the top of the tab). Nothing here is meant to move the page, so the
+        // scroll offset is captured first and put back once the content is whole again.
+        const scroller = scrollParentOf(root);
+        const scrollTop = scroller?.scrollTop ?? 0;
+        this.render(root);
+        if (scroller && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop;
     }
 
     private disconnectInlineClients(): void {
+        if (this.inlineSwapTimer !== null) {
+            window.clearTimeout(this.inlineSwapTimer);
+            this.inlineSwapTimer = null;
+        }
+        if (this.authIndicatorObserver) {
+            this.authIndicatorObserver.disconnect();
+            this.authIndicatorObserver = null;
+        }
+        if (this.authStageObserver) {
+            this.authStageObserver.disconnect();
+            this.authStageObserver = null;
+        }
         if (this.inlineQrClient) {
             this.inlineQrClient.disconnect().catch(() => {});
             this.inlineQrClient = null;
@@ -2019,17 +2204,111 @@ export class TelegramSettingTab extends PluginSettingTab {
         const authStatusEl = containerEl.createDiv({ cls: "telegram-auth-status" });
         const authActionsEl = authStatusEl.createDiv({ cls: "telegram-auth-actions" });
 
-        // Containers rendered just below the bar; revealed on demand by the buttons.
-        const addTokenContainer = containerEl.createDiv({ cls: "telegram-auth-inline is-hidden" });
-        const loginContainer = containerEl.createDiv({ cls: "telegram-auth-inline is-hidden" });
-        const credsContainer = containerEl.createDiv({ cls: "telegram-auth-inline is-hidden" });
-        const closeInline = () => {
-            addTokenContainer.empty(); addTokenContainer.addClass("is-hidden");
-            loginContainer.empty(); loginContainer.addClass("is-hidden");
-            credsContainer.empty(); credsContainer.addClass("is-hidden");
+        // The accent underline is one line for the whole bar, not a border per segment, so that
+        // picking another tab slides it across rather than swapping one line for another. It is
+        // positioned against the bar (the only positioned ancestor, so the segments' offsets are
+        // already in its coordinates) and sits on the 2px strip every segment reserves.
+        const indicatorEl = authStatusEl.createDiv({ cls: "telegram-auth-indicator" });
+        const moveIndicator = (btn: HTMLElement | null, instant = false) => {
+            // Appearing is not travelling. A line that isn't on screen yet has no position worth
+            // animating from — it would fly in from wherever it was last left, or from the bar's
+            // top-left corner on the first open — so it is placed outright and only fades in.
+            // Sliding is for a move between two lit tabs.
+            const jump = instant || !indicatorEl.hasClass("is-visible");
+            if (jump) indicatorEl.addClass("is-instant");
+            // With no tab lit the line just fades where it stands — it has nowhere to go, and
+            // sliding it to a corner on the way out would only draw the eye.
+            if (btn) {
+                indicatorEl.style.left = `${btn.offsetLeft}px`;
+                indicatorEl.style.top = `${btn.offsetTop + btn.offsetHeight - 2}px`;
+                indicatorEl.style.width = `${btn.offsetWidth}px`;
+            }
+            indicatorEl.toggleClass("is-visible", btn !== null);
+            if (jump) {
+                // Commit the placement while transitions are still off. Without this read the
+                // browser never computes the intermediate style: it coalesces the move and the
+                // re-enabling into one change and animates the jump after all.
+                indicatorEl.getBoundingClientRect();
+                indicatorEl.removeClass("is-instant");
+            }
+        };
+        const activeTabEl = () => authActionsEl.querySelector<HTMLElement>(".telegram-link-button.is-active");
+
+        // Containers rendered just below the bar; revealed on demand by the buttons. They sit
+        // inside a stage whose height follows whatever they hold, so the settings below never
+        // jump: the area grows as a panel opens, shrinks as it closes, and travels between the
+        // two heights when one panel replaces another. The inner element is what keeps its
+        // natural height and is measured; the stage is what animates.
+        const stageEl = containerEl.createDiv("telegram-auth-stage");
+        const stageInnerEl = stageEl.createDiv("telegram-auth-stage-inner");
+        const addTokenContainer = stageInnerEl.createDiv({ cls: "telegram-auth-inline is-hidden" });
+        const loginContainer = stageInnerEl.createDiv({ cls: "telegram-auth-inline is-hidden" });
+        const credsContainer = stageInnerEl.createDiv({ cls: "telegram-auth-inline is-hidden" });
+        const inlineContainers = [addTokenContainer, loginContainer, credsContainer];
+
+        const clearInline = () => {
+            for (const container of inlineContainers) { container.empty(); container.addClass("is-hidden"); }
             this.credentialsCardOpen = false;
+        };
+
+        // Opening, closing and switching all run through here. Everything happens on the click:
+        // the bar answers it — the underline retracts from the old tab and grows under the new
+        // one — the panel on screen starts fading out, and the one taking its place is built
+        // straight away. The stage travels from the height of the one to the height of the
+        // other in a single move (watchAuthStage), which is what a hand-off should look like;
+        // holding the new panel back until the old one had finished leaving made two short
+        // animations read as one long wait.
+        //
+        // The card on its way out is taken out of the flow first, so it can overlap its
+        // replacement instead of stacking above it and doubling the height of the stage. Moving
+        // it to the top of the stage keeps it exactly where it was — an absolutely positioned
+        // box with no offsets of its own stays at the position it would have had — and puts it
+        // out of reach of the panel containers, which are emptied and rebuilt underneath it.
+        const swapInline = (activeBtn: ButtonComponent | null, draw: (() => void) | null) => {
+            if (this.inlineSwapTimer !== null) {
+                // Clicked again mid-hand-off: the panel that was still leaving goes now.
+                window.clearTimeout(this.inlineSwapTimer);
+                this.inlineSwapTimer = null;
+                stageInnerEl.querySelectorAll(".is-leaving").forEach(el => el.remove());
+            }
             authActionsEl.querySelectorAll(".telegram-link-button.is-active")
                 .forEach(el => el.classList.remove("is-active"));
+            activeBtn?.buttonEl.addClass("is-active");
+            // The bar squares off its bottom corners while a panel hangs below it, and this
+            // flag is what the stylesheet reads: the lit segment is a descendant, and CSS
+            // can't select an ancestor from it.
+            authStatusEl.toggleClass("is-open", activeBtn !== null);
+            moveIndicator(activeBtn?.buttonEl ?? null);
+            // Cleared up front, not with the panel: the flag decides whether a re-render brings
+            // the credentials card back, and the click has already settled that question.
+            this.credentialsCardOpen = false;
+
+            const leaving = inlineContainers
+                .map(container => container.firstElementChild as HTMLElement | null)
+                .find((card): card is HTMLElement => card !== null) ?? null;
+            if (leaving) {
+                leaving.addClass("is-leaving");
+                // A card being replaced fades where it stands; one closing for good goes back
+                // under the bar it came out from.
+                if (draw) leaving.addClass("is-crossfade");
+                stageInnerEl.prepend(leaving);
+                this.inlineSwapTimer = window.setTimeout(() => {
+                    this.inlineSwapTimer = null;
+                    leaving.remove();
+                }, AUTH_PANEL_EXIT_MS);
+            }
+
+            clearInline();
+            draw?.();
+            // A panel that replaces another arrives in place rather than sliding out from under
+            // the bar: there is no bar to come out from when the space is already open, and the
+            // slide reads as the card being pushed in from somewhere it never was.
+            if (leaving && draw) {
+                inlineContainers
+                    .map(container => container.firstElementChild as HTMLElement | null)
+                    .find((card): card is HTMLElement => card !== null)
+                    ?.addClass("is-switched");
+            }
         };
 
         // ButtonComponent's text and icon overwrite each other, so prepend the icon manually.
@@ -2040,13 +2319,13 @@ export class TelegramSettingTab extends PluginSettingTab {
         const loginBtn = new ButtonComponent(authActionsEl)
             .setButtonText(accounts.length > 0 ? t.AUTH_ADD_ACCOUNT_BTN : t.AUTH_LOGIN_BTN)
             .onClick(() => {
-                const wasOpen = !loginContainer.hasClass("is-hidden");
-                closeInline();
-                if (!wasOpen) {
+                // The lit tab is what says which panel is open — it is set the moment a tab is
+                // clicked, while the panels themselves are still changing over.
+                const wasOpen = loginBtn.buttonEl.hasClass("is-active");
+                swapInline(wasOpen ? null : loginBtn, wasOpen ? null : () => {
                     loginContainer.removeClass("is-hidden");
-                    loginBtn.buttonEl.addClass("is-active");
                     this.renderInlinePhoneStep(loginContainer);
-                }
+                });
             });
         loginBtn.buttonEl.addClass("telegram-link-button");
         prependIcon(loginBtn, "user-plus");
@@ -2054,13 +2333,11 @@ export class TelegramSettingTab extends PluginSettingTab {
         const addTokenBtn = new ButtonComponent(authActionsEl)
             .setButtonText(t.AUTH_ADD_BOT_TOKEN_BTN)
             .onClick(() => {
-                const wasOpen = !addTokenContainer.hasClass("is-hidden");
-                closeInline();
-                if (!wasOpen) {
+                const wasOpen = addTokenBtn.buttonEl.hasClass("is-active");
+                swapInline(wasOpen ? null : addTokenBtn, wasOpen ? null : () => {
                     addTokenContainer.removeClass("is-hidden");
-                    addTokenBtn.buttonEl.addClass("is-active");
                     this.renderAddBotTokenForm(addTokenContainer);
-                }
+                });
             });
         addTokenBtn.buttonEl.addClass("telegram-link-button");
         prependIcon(addTokenBtn, "bot-message-square");
@@ -2069,15 +2346,17 @@ export class TelegramSettingTab extends PluginSettingTab {
             this.credentialsCardOpen = true;
             credsContainer.removeClass("is-hidden");
             credsBtn.buttonEl.addClass("is-active");
+            // Reached without swapInline() when a re-render restores the card, so the bar's
+            // own flag is set here too.
+            authStatusEl.addClass("is-open");
             this.renderCredentialsCard(credsContainer);
         };
         const credsBtn = new ButtonComponent(authActionsEl)
             .setButtonText(t.AUTH_MANAGE_CREDENTIALS_BTN)
             .setTooltip(t.AUTH_MANAGE_CREDENTIALS_TOOLTIP)
             .onClick(() => {
-                const wasOpen = !credsContainer.hasClass("is-hidden");
-                closeInline();
-                if (!wasOpen) openCredentials();
+                const wasOpen = credsBtn.buttonEl.hasClass("is-active");
+                swapInline(wasOpen ? null : credsBtn, wasOpen ? null : openCredentials);
             });
         credsBtn.buttonEl.addClass("telegram-link-button");
         prependIcon(credsBtn, "key-round");
@@ -2085,6 +2364,18 @@ export class TelegramSettingTab extends PluginSettingTab {
         // Re-open the credentials card after a full re-render (e.g. following a
         // token delete or account logout triggered from inside the card).
         if (this.credentialsCardOpen) openCredentials();
+
+        // The bar has no measurable width until it is laid out — and none at all while the tab
+        // is hidden — so the first observation is what places the line; later ones follow the
+        // segments when the pane is resized, the bar rewraps or a label changes width. The
+        // segments are watched alongside the bar because they can resize without it doing so.
+        // None of these are tab changes, so the line is placed outright rather than sliding.
+        this.authIndicatorObserver = new ResizeObserver(() => moveIndicator(activeTabEl(), true));
+        for (const el of [authStatusEl, loginBtn.buttonEl, addTokenBtn.buttonEl, credsBtn.buttonEl]) {
+            this.authIndicatorObserver.observe(el);
+        }
+
+        this.watchAuthStage(stageEl, stageInnerEl);
 
         new Setting(containerEl).setName(t.SETTING_SAVE_POST_LINKS_NAME).setDesc(t.SETTING_SAVE_POST_LINKS_DESC)
             .addToggle(toggle => toggle.setValue(this.plugin.settings.savePostLinks)
@@ -2215,7 +2506,7 @@ export class TelegramSettingTab extends PluginSettingTab {
 
             this.renderChatPicker(channelDiv, channel);
 
-            new Setting(channelDiv).setName(t.SETTING_DEFAULT_PRESET_NAME).setDesc(t.SETTING_DEFAULT_PRESET_DESC)
+            new Setting(channelDiv).setName(t.SETTING_DEFAULT_PRESET_NAME)
                 .addToggle(toggle => {
                     toggle.setValue(channel.isDefault || false)
                         .onChange(async (v) => {
@@ -2628,13 +2919,55 @@ export class TelegramSettingTab extends PluginSettingTab {
         return entry;
     }
 
+    // Gives the auth panel area a height of its own that follows its contents. Every way the
+    // area can change size goes through the same animation: a panel opening, closing, one panel
+    // replacing another, a step of the login flow replacing the one before it, and the changes
+    // that arrive unprompted — a QR code finishing loading, an error note appearing.
+    //
+    // Watching the size rather than hooking the places that change it is what makes that hold:
+    // there is one place to get right instead of a dozen call sites, and a panel that resizes
+    // itself is covered without knowing anything about it. The observer watches the inner
+    // element, which is always its natural height, and drives the outer one — so the height
+    // being animated is never the height being measured, and there is no feedback loop.
+    //
+    // The stage's height is held explicit from the first measurement on, which is what makes a
+    // change measurable at all: a resize callback runs after the layout that caused it, so a
+    // stage left to size itself would already have taken the new height, and animating it to
+    // the height it is at does nothing. Pinned, it still holds the height it had, and setting
+    // the new one is the whole animation — a transition already running is picked up from
+    // wherever it had reached.
+    //
+    // Nothing here reads back from the DOM. The new height comes out of the observer's own
+    // measurement, which is taken before the callback and costs nothing; asking the document
+    // for it instead would force a synchronous layout of the settings pane at the start of
+    // every change, and that pause is exactly what the animation is trying not to look like.
+    private watchAuthStage(stageEl: HTMLElement, innerEl: HTMLElement): void {
+        this.authStageObserver?.disconnect();
+        // The stage's height covers its padding as well as its contents (border-box), and that
+        // padding is fixed by the stylesheet — read once rather than measured per change.
+        const padding = parseFloat(getComputedStyle(stageEl).paddingTop) || 0;
+        this.authStageObserver = new ResizeObserver(entries => {
+            const box = entries[entries.length - 1].borderBoxSize?.[0];
+            const content = box ? box.blockSize : innerEl.offsetHeight;
+            // The first pin is the state the tab renders in: the height it names is the height
+            // the stage already has, so it settles there without animating.
+            stageEl.style.height = `${content + padding}px`;
+        });
+        this.authStageObserver.observe(innerEl);
+    }
+
     private buildAuthCard(
         container: HTMLElement,
         title: string,
         onBack?: () => void
     ): { fields: HTMLElement; submitEl: HTMLButtonElement; noteEl: HTMLParagraphElement; extraEl: HTMLElement } {
+        // Each step of the login flow replaces the step before it in the same panel, which is
+        // the same hand-off as switching panels and arrives the same way: in place, not from
+        // under the bar. Only the first card of a flow is an opening.
+        const replacing = container.firstElementChild !== null;
         container.empty();
         const card = container.createDiv({ cls: "telegram-auth-card" });
+        if (replacing) card.addClass("is-switched");
 
         const header = card.createDiv({ cls: "telegram-auth-header" });
         const backBtn = header.createEl("button", { cls: "telegram-auth-back" });
