@@ -2,9 +2,16 @@
 
 ## 6.2.2
 
-### Content markers feature
+### Content markers feature (fork)
 
 * **Post content markers.** A new feature allowing you to mark a specific portion of a note for publication using start and end markers. Text between `:::post-start-here` and `:::post-end-here` (configurable) will be published, while everything outside the markers is ignored. Markers can be set globally in the plugin settings or per-preset. Use the **Insert content markers** command from the editor context menu to quickly add markers to your note.
+
+### Hotfix
+
+* **Forum topics.** A forum topic can now be entered manually as `ID/topic ID` or a topic link — previously such a post went to the General topic.
+
+
+## 6.2.1
 
 ### UI/UX enhancements and bug fixes
 
