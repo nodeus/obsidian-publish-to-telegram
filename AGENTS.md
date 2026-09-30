@@ -1,145 +1,136 @@
-# AGENTS.md — Project Knowledge & Instructions
+# AGENTS.md
 
-## Project Overview
+Guidance for AI coding agents working in this repository. Read `CONTRIBUTING.md` as well —
+especially **Deferred ideas**, which lists features that were investigated and rejected, and
+why.
 
-**Publish to Telegram** is an Obsidian community plugin (v6.2.2) that publishes notes to Telegram channels, groups, forum topics, and personal messages. It supports posting as a user account (mtcute / User API) or as a bot (Bot API), with both standard and rich-text Telegram formatting.
+## Project
 
-- **Plugin ID:** `publish-to-telegram`
-- **Author:** pan4ratte (Mark Ingram / Ingrem)
-- **License:** AGPL-3.0
-- **Min Obsidian:** 1.13.0
-- **Upstream repo:** `https://github.com/pan4ratte/obsidian-publish-to-telegram`
-- **Fork repo:** `https://github.com/nodeus/obsidian-publish-to-telegram`
+**Publish to Telegram** is an Obsidian plugin (`manifest.json` id `publish-to-telegram`,
+min app 1.13.0, desktop and mobile) that posts notes to Telegram chats, groups, forum topics
+and channels. It has four publishing methods (`PostMethod` in `src/types.ts`):
 
-## Fork Additions
+| Method         | Path                  | Engine                          |
+| -------------- | --------------------- | ------------------------------- |
+| `account`      | `src/telegram.ts`     | User API via mtcute             |
+| `account-rich` | `src/telegram.ts`     | mtcute, Rich Messages (Premium) |
+| `bot`          | `src/telegram-bot.ts` | Bot API over HTTPS              |
+| `bot-rich`     | `src/telegram-bot.ts` | Bot API, Rich Messages          |
 
-This fork adds one custom feature on top of upstream:
+## Commands
 
-### Content Markers
+```
+npm run dev       # watch build → main.js
+npm run build     # production build
+npm run lint      # eslint (TypeScript) + stylelint (styles.css)
+npm run lint:fix  # autofix both
+npm test          # esbuild-bundles tests/*.test.ts, runs them with node --test
+npx tsc --noEmit  # type-check — esbuild does not
+```
 
-Users can wrap a portion of a note with configurable markers (`:::post-start-here` / `:::post-end-here`) to publish only the text between them. Markers can be set globally or per-preset.
+Run `npm run lint` and `npm test` after changes, and `npx tsc --noEmit` to make sure you
+haven't added type errors. The repository is checked out inside a development vault's
+`.obsidian/plugins/` folder, so `main.js` is the live plugin — there is no separate deploy step.
 
-**Files containing content marker code:**
+## Layout
+
+- `main.ts` — plugin class: commands, editor/file menus, settings load/save and migrations,
+  scheduled-link resolution. Entry point for esbuild.
+- `src/gui.ts` — all UI: settings tab (declarative `getSettingDefinitions()` API), the
+  advanced publishing modal (`MultiPresetModal`), auth panels, chat picker, changelog and
+  formatting-help modals. The largest file by far.
+- `src/telegram.ts` — account send/edit paths, mtcute client creation, dialogs, scheduled posts.
+- `src/telegram-bot.ts` — bot send/edit paths. Self-contained; imports only `markdown.ts`,
+  `split.ts` and Obsidian.
+- `src/markdown.ts` — Obsidian markdown → Telegram HTML (classic) and → Rich Markdown (rich).
+- `src/split.ts` — `%% \split %%` markers: splitting a note into posts and writing published
+  links back into the markers. No Obsidian/Telegram imports.
+- `src/emoji*.ts`, `src/custom-emoji.ts` — emoji bar, bundled emoji data (generated —
+  don't hand-edit `emoji-data.ts`), custom (Premium) emoji and their preview cache.
+- `src/types.ts` — settings and data model, `DEFAULT_SETTINGS`.
+- `lang/en.ts`, `lang/ru.ts`, `lang/helpers.ts` — UI strings (`t.KEY`); the helpers also import
+  the user guide and changelog `.md` files, which are bundled as text and shown in-app.
+- `shims/` — browser shims for Node built-ins mtcute expects (see `esbuild.config.mjs`).
+- `tests/` — Node tests for the Obsidian-free modules only.
+
+## Constraints and gotchas
+
+- **Bundling.** `obsidian`, `electron`, `@codemirror/*` and `@lezer/*` must stay external —
+  a second CodeMirror copy breaks the editor extension. Keep `target: chrome110`; it stops
+  esbuild emitting `Uint8Array.fromBase64` for the inlined mtcute wasm. Don't add a `crypto`
+  shim (see the comment in `esbuild.config.mjs`).
+- **Rich Messages are sent as server-parsed markdown** (`type: "markdown"`). Don't switch to the
+  `blocks` form — see "Inline buttons under a post" in `CONTRIBUTING.md`.
+- **Classic posts must be one message.** If a classic (non-rich) post's attachments would
+  produce more than one message, it is refused up front (`MIXED_MEDIA_CLASSIC`) rather than
+  sent in pieces. The account path also refuses photo+video albums. This is deliberate — don't
+  add a per-item fallback.
+- **Secrets never go in `data.json`.** Account sessions, API credentials and bot tokens live in
+  `app.secretStorage`; settings only hold ids that reference them. `data.json` is gitignored
+  and contains real settings — never commit it.
+- **Lint rules are the ones Obsidian's community plugin review runs.** ESLint uses
+  `eslint-plugin-obsidianmd` (use `window.setTimeout` and friends, `void` or handle promises,
+  no inline styles, etc.); stylelint uses `stylelint-config-obsidianmd`, checking browser
+  support against Electron 39 (see `stylelint.config.mjs`). Fix the code rather than
+  disabling a rule.
+- **Settings tab:** custom DOM in a declarative-settings `render` callback must go inside
+  `setting.settingEl`. Anything appended to `group.listEl` is removed by Obsidian after render.
+- **`AbstractInputSuggest`:** return a `Promise` from `getSuggestions` instead of calling
+  `open()` after async work — `open()` is a no-op once the suggest has opened empty.
+- **Icons:** `setIcon` takes Lucide icon names only; an unknown name renders an empty button.
+- **CSS:** all classes are prefixed `telegram-` and live in `styles.css`. Rules that end in the
+  same element (`svg`, `img`, `p`, `ol`, `.setting-item-control`…) must run from least to most
+  specific across the whole file, so the least specific ones sit in the "Least-specific rules"
+  block at the top. Keep the `-webkit-` prefixes on `user-select` and `box-decoration-break`, and
+  `max-width` media queries rather than range syntax: iOS Safari needs both.
+
+## Localisation and documentation
+
+- Every UI string goes into both `lang/en.ts` and `lang/ru.ts` under the same key.
+- **Russian is the source.** The maintainer writes `CHANGELOG_RU.md`, `README_RU.md` and
+  `USER_GUIDE_RU.md` first; the English files are translations and must mirror them exactly —
+  same sections, same bullet count and order, including removals.
+- The user guide body (sections 1–8) appears in all four of `README.md`, `README_RU.md`,
+  `USER_GUIDE.md` and `USER_GUIDE_RU.md`. The Features section is only in the two READMEs.
+  When syncing, change only the section that was edited; don't write new prose unless asked.
+- **Changelog:** newest version first, bare `## x.y.z` headings, one short bullet per
+  user-visible change — no notes, causes or caveats. Section headings:
+  - `### UI/UX enhancements and bug fixes` / `### UI/UX улучшения и исправления багов`
+  - `### New features` / `### Новые возможности`
+  - `### Major update: …` / `### Крупное обновление: …` (x.0.0 only)
+  - hotfix releases have no subheading, just one bullet: `* **Hotfix.** …` / `* **Хотфикс.** …`
+
+  Leave two blank lines before each `##`.
+- When you investigate a feature and decide not to build it, add an entry under
+  **Deferred ideas** in `CONTRIBUTING.md`: the versions it was checked against, the blocker,
+  and when to revisit. Leave a pointer comment in the code where someone would reach for it.
+
+## Releases and git
+
+- Pushing a `manifest.json` version bump to `main` triggers `.github/workflows/main.yml`,
+  which builds, attests and publishes a GitHub release. Its notes are the `## x.y.z` section of
+  `CHANGELOG.md`. `manifest.json` and `package.json` versions must match or the workflow fails;
+  also update `package-lock.json` and add the version to `versions.json`.
+- Don't commit, push or release unless the maintainer asks.
+- Don't add `Co-Authored-By` or other AI attribution trailers to commits.
+
+## Fork additions (nodeus)
+
+Upstream repo: `https://github.com/pan4ratte/obsidian-publish-to-telegram`.
+Fork remotes: `origin` (fork), `gitverse` (mirror). Extra command: `npm run release`
+builds a manual-install bundle into `fork-release/vX.Y.Z/` (minified `main.js` + docs).
+
+**Content markers** — publish only the text between configurable start/end markers
+(defaults `:::post-start-here` / `:::post-end-here`), set globally or per preset:
+
 | File | What was added |
-|------|---------------|
-| `src/types.ts:41-42,126-127,147-148` | `postStartMarker`/`postEndMarker` fields on `TelegramChannel`, `TelegramSettings`, defaults |
-| `src/telegram.ts:91-111,914-916` | `extractMarkerContent()` function + call in account publish path |
-| `src/telegram-bot.ts:9,808-810` | Import + call in bot publish path |
-| `main.ts:121,168-172,418-427,492-498,562-574,624-631` | Editor menu command, `insertContentMarkers()`, `writeSplitMarkerLinks()` |
-| `src/gui.ts:2504-2510,2634-2651` | Global + per-preset marker settings UI |
-| `lang/en.ts:40-45,196` | English strings |
-| `lang/ru.ts:40-45,196` | Russian strings |
+| ---- | -------------- |
+| `src/types.ts` | `postStartMarker`/`postEndMarker` on `TelegramChannel` (optional overrides), `TelegramSettings` + `DEFAULT_SETTINGS` |
+| `src/telegram.ts` | `extractMarkerContent()` + call in account publish path (frontmatter → `rawBody` → markers → `body`) |
+| `src/telegram-bot.ts` | Import + call in bot publish path (same scheme) |
+| `main.ts` | Editor menu `MENU_INSERT_CONTENT_MARKERS` + `insertContentMarkers()` |
+| `src/gui.ts` | Two global settings in `generalCard` + two per-preset settings in `channelDiv` (empty string deletes the override) |
+| `lang/en.ts`, `lang/ru.ts` | `SETTING_POST_START/END_MARKER_*` + `MENU_INSERT_CONTENT_MARKERS` |
 
-## Tech Stack
-
-- TypeScript, esbuild bundler, Obsidian plugin API
-- **mtcute** library (`@mtcute/web`, `@mtcute/html-parser`, `@mtcute/wasm`) for Telegram MTProto client
-- ESLint with `eslint-plugin-obsidianmd`
-- Node.js browser polyfills (`path-browserify`, `buffer`, `stream-browserify`, etc.)
-- Tests: Node.js built-in test runner (`node --test`)
-
-## Build & Test Commands
-
-```bash
-npm install          # Install dependencies
-npm run dev          # Build in dev/watch mode (outputs to ./main.js)
-npm run build        # Build production (outputs to ./main.js)
-npm run release      # Build release bundle (outputs to ./fork-release/vX.Y.Z/)
-npm test             # Run tests (builds test files + runs node --test)
-npm run lint         # Run ESLint
-```
-
-## Build Outputs
-
-| Command | Output | Purpose |
-|---------|--------|---------|
-| `npm run dev` | `./main.js` | Development (watch mode, unminified) |
-| `npm run build` | `./main.js` | Production (minified, for Obsidian plugin store) |
-| `npm run release` | `./fork-release/vX.Y.Z/` | Full release bundle (minified + docs) |
-
-### Release bundle structure
-
-`fork-release/vX.Y.Z/` contains everything needed for a manual install:
-- `main.js` — bundled plugin
-- `manifest.json` — Obsidian manifest
-- `styles.css` — plugin CSS
-- `CHANGELOG.md` / `CHANGELOG_RU.md` — changelogs
-- `README.md` / `README_RU.md` — documentation
-- `USER_GUIDE.md` / `USER_GUIDE_RU.md` — user guides
-
-### How esbuild output path works
-
-`esbuild.config.mjs` parses `--outdir` from CLI args:
-- No `--outdir` → uses `outfile: "main.js"` (root)
-- With `--outdir <dir>` → uses `outdir: <dir>`, esbuild outputs `main.js` inside it
-- The `release` script passes `--outdir fork-release/vX.Y.Z` and copies docs via a Node.js one-liner
-
-## Project Structure
-
-```
-├── main.ts                    # Plugin entry point (SendToTelegramPlugin class)
-├── src/
-│   ├── types.ts               # TypeScript interfaces & defaults
-│   ├── telegram.ts            # MTProto client, message sending/editing
-│   ├── telegram-bot.ts        # Bot API publishing method
-│   ├── gui.ts                 # Settings tab, modals, UI components (~3400 lines)
-│   ├── markdown.ts            # Markdown-to-Telegram conversion
-│   ├── split.ts               # Note splitting logic (\split markers)
-│   ├── util.ts                # Utility functions
-│   ├── emoji*.ts              # Emoji picker, cache, data, search, inline
-│   └── custom-emoji.ts        # Custom emoji thumbnail/preview
-├── lang/
-│   ├── en.ts                  # English strings
-│   ├── ru.ts                  # Russian strings
-│   └── helpers.ts             # i18n helper functions
-├── tests/                     # Test suite
-├── styles.css                 # Plugin CSS
-├── manifest.json              # Obsidian plugin manifest
-└── package.json               # NPM config
-```
-
-## Git Workflow (GitFlow)
-
-- **Branches:** `main` (stable), `develop` (integration), `feature/*`, `release/*`, `hotfix/*`
-- **Remotes:** `origin` (fork), `upstream` (original), `gitverse` (mirror)
-- **Merge strategy:** Non-fast-forward (`--no-ff`) for feature/release/hotfix merges
-- **Versioning:** Semantic (major.minor.patch) in `manifest.json`, `package.json`, `versions.json`
-
-### Feature Branch Workflow
-
-```bash
-git checkout -b feature/my-feature main
-# ... work ...
-git add . && git commit -m "feat: description"
-git checkout main
-git merge --no-ff feature/my-feature
-git branch -d feature/my-feature
-```
-
-### Upstream Sync Workflow
-
-```bash
-git fetch upstream
-git checkout -b feature/merge-upstream-X.Y.Z main
-git merge upstream/main
-# Resolve conflicts
-git add . && git commit -m "feat: merge upstream X.Y.Z"
-git checkout main
-git merge --no-ff feature/merge-upstream-X.Y.Z
-```
-
-## Key Conventions
-
-- **Commit messages:** Conventional commits format (`feat:`, `fix:`, `docs:`, etc.)
-- **Localization:** All user-facing strings go in `lang/en.ts` and `lang/ru.ts`
-- **Settings:** New settings go in `TelegramSettings` interface in `src/types.ts` with defaults in `DEFAULT_SETTINGS`
-- **UI:** Settings UI is in `src/gui.ts` — the `TelegramSettingsTab` class
-- **Publishing paths:** Two parallel implementations — account API (`src/telegram.ts`) and bot API (`src/telegram-bot.ts`)
-
-## Common Pitfalls
-
-1. **When adding a new setting:** Add to `TelegramSettings` interface, `DEFAULT_SETTINGS`, `lang/en.ts`, `lang/ru.ts`, and the settings UI in `gui.ts`
-2. **When modifying publish logic:** Both `telegram.ts` (account) and `telegram-bot.ts` (bot) need parallel changes
-3. **Content markers are in BOTH paths:** Any change to marker logic must be applied to both `sendNoteViaTelegram` and `sendNoteViaBotApi`
-4. **CSS changes:** The plugin's styles are in `styles.css` — avoid naming collisions with Obsidian's own classes
-5. **Upstream sync:** When merging upstream, check that content marker code (7 files listed above) is preserved
+When merging upstream, check that these marker hunks survive; marker logic must stay
+parallel in both `sendNoteToTelegram` and `sendNoteViaBotApi`.

@@ -1,10 +1,32 @@
 # Changelog
 
-## 6.2.2
+## 6.2.4
 
 ### Content markers feature (fork)
 
 * **Post content markers.** A new feature allowing you to mark a specific portion of a note for publication using start and end markers. Text between `:::post-start-here` and `:::post-end-here` (configurable) will be published, while everything outside the markers is ignored. Markers can be set globally in the plugin settings or per-preset. Use the **Insert content markers** command from the editor context menu to quickly add markers to your note.
+
+### UI/UX enhancements and bug fixes
+
+* The plugin update notice in the settings has been redesigned.
+* The plugin title and description were removed from the settings.
+* The options of the "General" section were united into one group.
+* After a preset is created, the settings window smoothly scrolls to it, and the preset is highlighted.
+* The chat search field is now highlighted as a whole on hover and gets an accent border when focused.
+* Target chats in the chat search field are now clearly visible without hovering.
+* Target chats can now be removed with Backspace.
+* The loaded chat list no longer lags behind the search field when scrolling, and hides when the field scrolls out of view.
+* A preset name is now edited in place, without the font changing or the header shifting.
+
+
+## 6.2.3
+
+### UI/UX enhancements and bug fixes
+
+* The mtcute library was updated to 0.32.2 — logging in to an account with a QR code is now more reliable.
+
+
+## 6.2.2
 
 ### Hotfix
 
