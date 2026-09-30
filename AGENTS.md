@@ -134,3 +134,23 @@ builds a manual-install bundle into `fork-release/vX.Y.Z/` (minified `main.js` +
 
 When merging upstream, check that these marker hunks survive; marker logic must stay
 parallel in both `sendNoteToTelegram` and `sendNoteViaBotApi`.
+
+**Upstream merge checklist** (from the 6.2.3 merge experience):
+
+- Upstream keeps *unreleased* `## x.y.z` sections at the top of `CHANGELOG.md`/`CHANGELOG_RU.md`
+  ahead of the actual release. Check them before picking the fork bump number, or the fork
+  version will collide with upstream's next release.
+- Fork changelog convention: on bump, *move* the `Content markers feature (fork)` block to the
+  newest `##` heading (don't duplicate it) — the release notes are taken from that section.
+- `src/gui.ts` auto-merges, but global marker settings must end up inside `generalCard`
+  (upstream groups general options into one card), not directly in `containerEl`.
+- `styles.css` auto-merge can duplicate the `.telegram-settings-anchor` / `.telegram-settings-group`
+  rules (upstream now ships its own copies next to the fork's). Deduplicate and run
+  `npx stylelint "styles.css"` afterwards.
+- `npm run lint` also lints the fork's untracked dirs (`.opencode/`, `fork-release/`, `docs/`),
+  so it is noisy by design. For a clean signal lint tracked sources directly:
+  `npx eslint main.ts src/ lang/` and `npx stylelint "styles.css"`.
+  (`tsc --noEmit` has pre-existing errors in `main.ts` unrelated to the fork — verify with
+  `git diff origin/main -- main.ts` before chasing them.)
+- The `release` script hardcodes the version (`fork-release/vX.Y.Z` twice in `package.json`) —
+  update it on every bump, then run `npm run release`.
