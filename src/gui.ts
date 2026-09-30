@@ -874,6 +874,16 @@ export class MultiPresetModal extends Modal {
             this.renderAdhocPickerField();
             this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search")?.focus();
         });
+
+        // Backspace in the empty input removes the last chip; held-down repeats are ignored.
+        input.addEventListener("keydown", (e: KeyboardEvent) => {
+            if (e.key !== "Backspace" || e.repeat || e.isComposing || input.value) return;
+            if (this.adhocTargets.length === 0) return;
+            e.preventDefault();
+            this.adhocTargets = this.adhocTargets.slice(0, -1);
+            this.renderAdhocPickerField();
+            this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search")?.focus();
+        });
     }
 
     // Returns (creating + caching on first use) the dialog-fetch state for an account, so the
@@ -1075,7 +1085,7 @@ export class MultiPresetModal extends Modal {
         if (!getIcon("ban")) addIcon("ban", BAN_ICON);
         const sectionEl = container.createDiv("telegram-split-section");
         // A lone previewed post gets a taller collapsed clamp than a multi-post split.
-        if (this.splitPosts.length === 1) sectionEl.addClass("telegram-split-section--single");
+        if (this.splitPosts.length === 1) sectionEl.addClass("telegram-split-section-single");
 
         // Headers only need to say which post is which once the note actually splits; a
         // single-post note has one of each, so numbering them would say nothing.
@@ -2021,9 +2031,26 @@ export class MultiPresetModal extends Modal {
 
 // ─── Chat suggest ─────────────────────────────────────────────────────────────
 
+// Obsidian internals the chat suggest builds on, absent from the public typings: the list
+// element, and the base reposition() that keeps it next to the input. Read defensively, so
+// if they change the list simply keeps Obsidian's default placement.
+type SuggestInternals = { suggestEl?: HTMLElement };
+const baseReposition = (AbstractInputSuggest.prototype as unknown as { reposition?: (rect: unknown) => void }).reposition;
+
+// Gap between the field and the list, as in Obsidian's own placement.
+const SUGGEST_GAP = 5;
+
 class ChatSuggest extends AbstractInputSuggest<DialogData> {
     private loader: () => Promise<DialogData[]>;
     private excluded: () => Array<{ id: string; topicId?: number }>;
+    private searchInputEl: HTMLInputElement;
+    private visibilityObserver: IntersectionObserver | null = null;
+    private listOpen = false;
+    private fieldVisible = true;       // last visibility the observer reported
+    private hiddenOffscreen = false;   // closed because the field scrolled out of view
+    private closingOffscreen = false;  // set while that close runs, so close() keeps watching
+    private scroller: HTMLElement | null | undefined;  // undefined: not looked up since opening
+    private positionedScroller = false;                // we made the scroller a positioned box
     onPick: (dialog: DialogData) => Promise<void> = async () => {};
 
     constructor(
@@ -2036,6 +2063,116 @@ class ChatSuggest extends AbstractInputSuggest<DialogData> {
         this.limit = 300;
         this.loader = loader;
         this.excluded = excluded;
+        this.searchInputEl = inputEl;
+    }
+
+    // Obsidian keeps the open list pinned inside the window, so once the field scrolls out of
+    // view the list would hang at the window's top or bottom edge, detached from it. Close it
+    // instead, but leave the field focused: if it scrolls back into view while still focused,
+    // the query runs again and the list returns. The observer's intersection is clipped by the
+    // scrolling settings pane or modal, so it tracks that area, not only the window.
+    open(): void {
+        super.open();
+        this.listOpen = true;
+        this.hiddenOffscreen = false;
+        if (this.visibilityObserver) {
+            // Typing into the focused field while it is still out of view reopens the list;
+            // visibility hasn't changed, so the observer won't fire — close it here.
+            if (!this.fieldVisible) this.closeOffscreen();
+            return;
+        }
+        this.fieldVisible = true;
+        this.visibilityObserver = new IntersectionObserver((entries) => {
+            const visible = entries[entries.length - 1].isIntersecting;
+            this.fieldVisible = visible;
+            if (!visible && this.listOpen) {
+                this.closeOffscreen();
+            } else if (visible && this.hiddenOffscreen) {
+                this.hiddenOffscreen = false;
+                // Obsidian's own input handler re-runs getSuggestions and reopens the list.
+                if (this.searchInputEl.isActiveElement()) this.searchInputEl.dispatchEvent(new Event("input"));
+                else this.stopWatching();
+            }
+        });
+        this.visibilityObserver.observe(this.searchInputEl);
+    }
+
+    // Any other close (a pick, Escape, blur, the field being rebuilt) ends the watch.
+    close(): void {
+        super.close();
+        this.listOpen = false;
+        if (this.positionedScroller) this.scroller?.removeClass("telegram-suggest-host");
+        this.positionedScroller = false;
+        this.scroller = undefined;
+        if (!this.closingOffscreen) {
+            this.hiddenOffscreen = false;
+            this.stopWatching();
+        }
+    }
+
+    // Obsidian attaches the list to <body> and moves it after the input from a scroll listener.
+    // Chromium scrolls on the compositor, so the pane moves first and the list catches up a
+    // frame later — it visibly trails the field. Placing the list inside the pane's own scroll
+    // container instead lets the compositor move both together. Obsidian's reposition still
+    // runs (it records the rect its scroll listener compares against); the placement below
+    // then overrides its window-based coordinates in the same task, before anything paints.
+    reposition(rect: unknown): void {
+        baseReposition?.call(this, rect);
+        this.pinToScroller();
+    }
+
+    private pinToScroller(): void {
+        const listEl = (this as unknown as SuggestInternals).suggestEl;
+        if (!listEl) return;
+        if (this.scroller === undefined) this.scroller = scrollParentOf(this.searchInputEl);
+        const scroller = this.scroller;
+        if (!scroller) return;  // nothing scrolls, so nothing can trail
+
+        if (listEl.parentElement !== scroller) {
+            if (getComputedStyle(scroller).position === "static") {
+                scroller.addClass("telegram-suggest-host");
+                this.positionedScroller = true;
+            }
+            scroller.appendChild(listEl);
+        }
+
+        // Anchor to the whole bordered field rather than the bare input inside it.
+        const anchor = this.searchInputEl.closest<HTMLElement>(".telegram-chat-picker-field") ?? this.searchInputEl;
+        const a = anchor.getBoundingClientRect();
+        const s = scroller.getBoundingClientRect();
+        // Offsets inside the scroller's padding box, in its scrolled content coordinates.
+        const originTop = s.top + scroller.clientTop - scroller.scrollTop;
+        const originLeft = s.left + scroller.clientLeft - scroller.scrollLeft;
+        const viewTop = s.top + scroller.clientTop;
+        const viewBottom = viewTop + scroller.clientHeight;
+
+        listEl.setCssStyles({ maxHeight: "", bottom: "", right: "" });
+        const height = listEl.offsetHeight;
+        const below = viewBottom - a.bottom - SUGGEST_GAP;
+        const above = a.top - viewTop - SUGGEST_GAP;
+        const placeAbove = below < height && above > below;
+        const room = placeAbove ? above : below;
+        const shown = Math.min(height, Math.max(room, 0));
+        if (room < height) listEl.setCssStyles({ maxHeight: `${Math.max(room, 0)}px` });
+        const top = placeAbove ? a.top - SUGGEST_GAP - shown : a.bottom + SUGGEST_GAP;
+
+        // Left-aligned with the field, kept inside the scroller's visible width.
+        const maxLeft = s.left + scroller.clientLeft + scroller.clientWidth - listEl.offsetWidth;
+        const left = Math.max(Math.min(a.left, maxLeft), s.left + scroller.clientLeft);
+
+        listEl.setCssStyles({ top: `${top - originTop}px`, left: `${left - originLeft}px` });
+    }
+
+    private closeOffscreen(): void {
+        this.hiddenOffscreen = true;
+        this.closingOffscreen = true;
+        this.close();
+        this.closingOffscreen = false;
+    }
+
+    private stopWatching(): void {
+        this.visibilityObserver?.disconnect();
+        this.visibilityObserver = null;
     }
 
     async getSuggestions(query: string): Promise<DialogData[]> {
@@ -2115,8 +2252,8 @@ export class TelegramSettingTab extends PluginSettingTab {
                     // group.listEl is removed again immediately. settingEl's own children are
                     // left alone — Setting.clear() only empties the control element — so the
                     // row doubles as both the search anchor and our render root. The row's
-                    // stock name/description elements are hidden in CSS; the imperative
-                    // renderer draws its own heading.
+                    // stock name/description elements are hidden in CSS: they feed the
+                    // settings search only, and the tab carries no title or description.
                     setting.settingEl.addClass("telegram-settings-anchor");
                     // Obsidian re-invokes this callback on update() without discarding the
                     // row, so reuse the existing root instead of appending a second copy.
@@ -2145,6 +2282,38 @@ export class TelegramSettingTab extends PluginSettingTab {
         if (scroller && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop;
     }
 
+    /**
+     * Shows a freshly created preset: the card lights up with an accent glow that fades away
+     * (see `.is-just-created` in styles.css) while the pane scrolls smoothly to the card:
+     * centred when it fits the pane, at its top when it does not.
+     */
+    private revealNewPreset(card: HTMLElement): void {
+        card.addClass("is-just-created");
+        // Only the glow's own end clears it: animations inside the card bubble up here too.
+        const onEnd = (e: AnimationEvent) => {
+            if (e.target !== card || e.animationName !== "telegram-preset-created") return;
+            card.removeEventListener("animationend", onEnd);
+            card.removeClass("is-just-created");
+        };
+        card.addEventListener("animationend", onEnd);
+
+        const scroller = scrollParentOf(card);
+        if (!scroller) return;
+        // A card that fits the pane (with its scroll-margin, the room its glow needs) is centred
+        // in it; a taller one is brought to the top, so it is read from its start. Either way
+        // only as far as the pane can scroll.
+        const margin = parseFloat(card.win.getComputedStyle(card).scrollMarginTop) || 0;
+        const cardRect = card.getBoundingClientRect();
+        const cardTop = scroller.scrollTop + cardRect.top - scroller.getBoundingClientRect().top;
+        const view = scroller.clientHeight;
+        const wanted = cardRect.height + 2 * margin <= view
+            ? cardTop + cardRect.height / 2 - view / 2
+            : cardTop - margin;
+        const target = Math.max(0, Math.min(wanted, scroller.scrollHeight - view));
+        const reduceMotion = card.win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        scroller.scrollTo({ top: target, behavior: reduceMotion ? "instant" : "smooth" });
+    }
+
     private disconnectInlineClients(): void {
         if (this.inlineSwapTimer !== null) {
             window.clearTimeout(this.inlineSwapTimer);
@@ -2168,39 +2337,81 @@ export class TelegramSettingTab extends PluginSettingTab {
         }
     }
 
+    /**
+     * What this release brought, as a card at the head of the settings, until it is
+     * dismissed. Shared with the sibling Tags Color Files plugin, so the notices of the
+     * plugins read alike. Dismissing closes the space up behind the card rather than
+     * blinking it out of a gap.
+     */
+    private renderChangelogNotice(parent: HTMLElement, version: string): void {
+        const card = parent.createDiv({ cls: "telegram-changelog-notice" });
+        // The icon and the text travel together, so they can be centered as one.
+        const message = card.createDiv({ cls: "telegram-changelog-message" });
+        setIcon(message.createSpan({ cls: "telegram-changelog-icon" }), "sparkles");
+        message.createSpan({
+            cls: "telegram-changelog-notice-text",
+            text: t.CHANGELOG_UPDATED.replace("{version}", version),
+        });
+        // The buttons share a wrapper so that, on a narrow pane, they drop together onto
+        // a line of their own under the text rather than squeezing it.
+        const actions = card.createDiv({ cls: "telegram-changelog-actions" });
+        const openBtn = actions.createEl("button", {
+            cls: "telegram-changelog-open",
+            text: t.CHANGELOG_SEE_WHATS_NEW,
+        });
+        openBtn.addEventListener("click", () => {
+            new ChangelogModal(this.app, getChangelogContent()).open();
+        });
+
+        const dismissBtn = actions.createEl("button", {
+            cls: "telegram-changelog-dismiss",
+            text: t.CHANGELOG_DISMISS,
+        });
+        setTooltip(dismissBtn, t.CHANGELOG_DISMISS_TOOLTIP);
+
+        // Once the buttons have wrapped onto a line of their own, the message is centered
+        // above them. Where they wrap depends on how long the translated labels are, so it
+        // is measured, not guessed from a width. Centering changes only the alignment inside
+        // the message, never its width, so it cannot make the buttons fit back beside it.
+        const stacking = new ResizeObserver(() => {
+            card.toggleClass(
+                "is-stacked",
+                actions.offsetTop >= message.offsetTop + message.offsetHeight,
+            );
+        });
+        stacking.observe(card);
+
+        dismissBtn.addEventListener("click", () => {
+            stacking.disconnect();
+            this.plugin.settings.dismissedChangelogVersion = version;
+            void this.plugin.saveSettings();
+            if (card.win.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                card.remove();
+                return;
+            }
+            const style = card.win.getComputedStyle(card);
+            const animation = card.animate(
+                {
+                    height: [`${card.getBoundingClientRect().height}px`, "0px"],
+                    marginBottom: [style.marginBottom, "0px"],
+                    opacity: [1, 0],
+                },
+                { duration: 180, easing: "ease-in-out" },
+            );
+            animation.onfinish = () => card.remove();
+        });
+    }
+
     private render(root: HTMLElement): void {
         this.renderRoot = root;
         this.disconnectInlineClients();
         const containerEl = root;
         containerEl.empty();
 
-        new Setting(containerEl).setHeading().setName(t.SETTING_HEADER);
-
-        containerEl.createEl("p", { text: t.SETTING_DESCRIPTION, cls: "telegram-plugin-description" });
-
-        // ── Changelog banner ──
+        // ── Changelog notice ──
         const currentVersion = this.plugin.manifest.version;
         if (this.plugin.settings.dismissedChangelogVersion !== currentVersion) {
-            const bannerEl = containerEl.createDiv({ cls: "telegram-changelog-banner" });
-            const textEl = bannerEl.createSpan({ cls: "telegram-changelog-banner-text" });
-            textEl.appendText(t.CHANGELOG_BANNER_PREFIX);
-            const versionBtn = textEl.createEl("button", {
-                text: currentVersion,
-                cls: "telegram-changelog-version-link",
-            });
-            versionBtn.addEventListener("click", () => {
-                new ChangelogModal(this.app, getChangelogContent()).open();
-            });
-            const closeBtn = bannerEl.createEl("button", {
-                cls: "clickable-icon telegram-changelog-close",
-                attr: { "aria-label": t.CHANGELOG_BANNER_DISMISS },
-            });
-            setIcon(closeBtn, "x");
-            closeBtn.addEventListener("click", () => {
-                this.plugin.settings.dismissedChangelogVersion = currentVersion;
-                void this.plugin.saveSettings();
-                bannerEl.remove();
-            });
+            this.renderChangelogNotice(containerEl, currentVersion);
         }
 
 
@@ -2384,31 +2595,31 @@ export class TelegramSettingTab extends PluginSettingTab {
 
         this.watchAuthStage(stageEl, stageInnerEl);
 
-        new Setting(containerEl).setName(t.SETTING_SAVE_POST_LINKS_NAME).setDesc(t.SETTING_SAVE_POST_LINKS_DESC)
+        // The general options share one card, split by dividers, instead of each drawing
+        // its own — see `.telegram-settings-card` in styles.css.
+        const generalCard = containerEl.createDiv({ cls: "telegram-settings-card" });
+
+        new Setting(generalCard).setName(t.SETTING_SAVE_POST_LINKS_NAME).setDesc(t.SETTING_SAVE_POST_LINKS_DESC)
             .addToggle(toggle => toggle.setValue(this.plugin.settings.savePostLinks)
-                .onChange(async (v) => { this.plugin.settings.savePostLinks = v; await this.plugin.saveSettings(); }))
-            .settingEl.addClass("telegram-bordered-setting");
+                .onChange(async (v) => { this.plugin.settings.savePostLinks = v; await this.plugin.saveSettings(); }));
 
-        new Setting(containerEl).setName(t.SETTING_MD_EMBEDS_AS_COMMENTS_NAME).setDesc(t.SETTING_MD_EMBEDS_AS_COMMENTS_DESC)
+        new Setting(generalCard).setName(t.SETTING_MD_EMBEDS_AS_COMMENTS_NAME).setDesc(t.SETTING_MD_EMBEDS_AS_COMMENTS_DESC)
             .addToggle(toggle => toggle.setValue(this.plugin.settings.treatMdEmbedsAsComments)
-                .onChange(async (v) => { this.plugin.settings.treatMdEmbedsAsComments = v; await this.plugin.saveSettings(); }))
-            .settingEl.addClass("telegram-bordered-setting");
+                .onChange(async (v) => { this.plugin.settings.treatMdEmbedsAsComments = v; await this.plugin.saveSettings(); }));
 
-        new Setting(containerEl).setName(t.SETTING_COMMENTS_FOLLOW_POST_NAME).setDesc(t.SETTING_COMMENTS_FOLLOW_POST_DESC)
+        new Setting(generalCard).setName(t.SETTING_COMMENTS_FOLLOW_POST_NAME).setDesc(t.SETTING_COMMENTS_FOLLOW_POST_DESC)
             .addToggle(toggle => toggle.setValue(this.plugin.settings.commentsFollowPostSettings)
-                .onChange(async (v) => { this.plugin.settings.commentsFollowPostSettings = v; await this.plugin.saveSettings(); }))
-            .settingEl.addClass("telegram-bordered-setting");
+                .onChange(async (v) => { this.plugin.settings.commentsFollowPostSettings = v; await this.plugin.saveSettings(); }));
 
-        new Setting(containerEl).setName(t.SETTING_ALWAYS_SILENT_NAME).setDesc(t.SETTING_ALWAYS_SILENT_DESC)
+        new Setting(generalCard).setName(t.SETTING_ALWAYS_SILENT_NAME).setDesc(t.SETTING_ALWAYS_SILENT_DESC)
             .addToggle(toggle => toggle.setValue(this.plugin.settings.alwaysSilent)
-                .onChange(async (v) => { this.plugin.settings.alwaysSilent = v; await this.plugin.saveSettings(); }))
-            .settingEl.addClass("telegram-bordered-setting");
+                .onChange(async (v) => { this.plugin.settings.alwaysSilent = v; await this.plugin.saveSettings(); }));
 
-        new Setting(containerEl).setName(t.SETTING_POST_START_MARKER_NAME).setDesc(t.SETTING_POST_START_MARKER_DESC)
+        new Setting(generalCard).setName(t.SETTING_POST_START_MARKER_NAME).setDesc(t.SETTING_POST_START_MARKER_DESC)
             .addText(text => text.setPlaceholder(t.SETTING_POST_START_MARKER_PLACEHOLDER).setValue(this.plugin.settings.postStartMarker)
                 .onChange(async (v) => { this.plugin.settings.postStartMarker = v; await this.plugin.saveSettings(); }));
 
-        new Setting(containerEl).setName(t.SETTING_POST_END_MARKER_NAME).setDesc(t.SETTING_POST_END_MARKER_DESC)
+        new Setting(generalCard).setName(t.SETTING_POST_END_MARKER_NAME).setDesc(t.SETTING_POST_END_MARKER_DESC)
             .addText(text => text.setPlaceholder(t.SETTING_POST_END_MARKER_PLACEHOLDER).setValue(this.plugin.settings.postEndMarker)
                 .onChange(async (v) => { this.plugin.settings.postEndMarker = v; await this.plugin.saveSettings(); }));
 
@@ -2447,39 +2658,60 @@ export class TelegramSettingTab extends PluginSettingTab {
                 const existingNames = new Set(this.plugin.settings.channels.map(c => c.name));
                 let idx = 1;
                 while (existingNames.has(`${t.PRESET_DEFAULT_NAME} ${idx}`)) idx++;
-                this.plugin.settings.channels.unshift({ id: Date.now().toString(), name: `${t.PRESET_DEFAULT_NAME} ${idx}`, defaultMethod: "account", chatTargets: [], chatId: "", isDefault: false });
+                const id = Date.now().toString();
+                this.plugin.settings.channels.unshift({ id, name: `${t.PRESET_DEFAULT_NAME} ${idx}`, defaultMethod: "account", chatTargets: [], chatId: "", isDefault: false });
                 await this.plugin.saveSettings();
                 this.rerender();
+                const card = this.renderRoot?.querySelector<HTMLElement>(`.telegram-channel-item[data-preset-id="${CSS.escape(id)}"]`);
+                if (card) this.revealNewPreset(card);
             }).buttonEl.addClass("telegram-add-button");
 
         this.plugin.settings.channels.forEach((channel, index) => {
-            const channelDiv = containerEl.createDiv("telegram-channel-item");
+            const channelDiv = containerEl.createDiv({ cls: "telegram-channel-item", attr: { "data-preset-id": channel.id } });
             const header = channelDiv.createDiv("telegram-channel-header");
             const titleContainer = header.createDiv("telegram-header-title-container");
-            titleContainer.createSpan({ text: channel.name || t.PRESET_DEFAULT_NAME, cls: "telegram-header-name" });
+            const nameEl = titleContainer.createSpan({ text: channel.name || t.PRESET_DEFAULT_NAME, cls: "telegram-header-name" });
 
-            new ButtonComponent(titleContainer.createDiv("telegram-edit-container"))
-                .setIcon("pencil").onClick(() => {
-                    titleContainer.empty();
-                    const input = new TextComponent(titleContainer)
-                        .setValue(channel.name)
-                        .setPlaceholder(t.SETTING_PRESET_NAME_PLACEHOLDER);
-                    input.inputEl.focus();
+            // Renaming edits the title in place: the name becomes an input with the same type
+            // and position, marked only by an accent underline, and the pencil turns into a
+            // check mark. The caret starts at the end of the name. Enter or leaving the field
+            // saves; Escape cancels.
+            let renaming = false;
+            const editButton = new ButtonComponent(titleContainer.createDiv("telegram-edit-container"))
+                .setIcon("pencil");
+            editButton.buttonEl.addClass("telegram-edit-button");
+            editButton.onClick(() => {
+                // While renaming, the check button's mousedown already blurred the input, which
+                // saved; there is nothing left for the click to do.
+                if (renaming) return;
+                renaming = true;
+                const input = createEl("input", {
+                    cls: "telegram-header-name-input",
+                    attr: { type: "text", placeholder: t.SETTING_PRESET_NAME_PLACEHOLDER },
+                });
+                input.value = channel.name;
+                nameEl.replaceWith(input);
+                editButton.setIcon("check");
+                input.focus();
+                input.setSelectionRange(input.value.length, input.value.length);
 
-                    let saved = false;
-                    const save = async () => {
-                        if (saved) return;
-                        saved = true;
-                        channel.name = input.getValue();
+                let done = false;
+                const finish = async (commit: boolean) => {
+                    if (done) return;
+                    done = true;
+                    if (commit) {
+                        channel.name = input.value.trim();
                         await this.plugin.saveSettings();
-                        this.rerender();
-                    };
+                    }
+                    this.rerender();
+                };
 
-                    input.inputEl.addEventListener("keydown", (e: KeyboardEvent) => {
-                        if (e.key === "Enter") { e.preventDefault(); void save(); }
-                    });
-                    input.inputEl.addEventListener("blur", voidListener(save));
-                }).buttonEl.addClass("telegram-edit-button");
+                input.addEventListener("keydown", (e: KeyboardEvent) => {
+                    if (e.key === "Enter") { e.preventDefault(); void finish(true); }
+                    else if (e.key === "Escape") { e.preventDefault(); void finish(false); }
+                });
+                input.addEventListener("blur", () => void finish(true));
+            });
 
             new ButtonComponent(header.createDiv("telegram-delete-container"))
                 .setIcon("trash").onClick(async () => {
@@ -2792,6 +3024,15 @@ export class TelegramSettingTab extends PluginSettingTab {
         const fieldEl = pickerEl.createDiv("telegram-chat-picker-field");
         let activeSuggest: ChatSuggest | null = null;
 
+        const removeTarget = async (target: ChatTarget) => {
+            channel.chatTargets = (channel.chatTargets ?? []).filter(t => !(t.id === target.id && t.topicId === target.topicId));
+            channel.chatId = channel.chatTargets[0]?.id ?? "";
+            channel.chatTitle = channel.chatTargets[0]?.title;
+            channel.topicId = channel.chatTargets[0]?.topicId;
+            await this.plugin.saveSettings();
+            renderField();
+        };
+
         const renderField = () => {
             activeSuggest?.close();
             activeSuggest = null;
@@ -2808,12 +3049,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                 removeBtn.addEventListener("mouseleave", () => chip.classList.remove("remove-hover"));
                 removeBtn.addEventListener("click", voidListener(async (e: MouseEvent) => {
                     e.stopPropagation();
-                    channel.chatTargets = (channel.chatTargets ?? []).filter(t => !(t.id === target.id && t.topicId === target.topicId));
-                    channel.chatId = channel.chatTargets[0]?.id ?? "";
-                    channel.chatTitle = channel.chatTargets[0]?.title;
-                    channel.topicId = channel.chatTargets[0]?.topicId;
-                    await this.plugin.saveSettings();
-                    renderField();
+                    await removeTarget(target);
                 }));
             }
 
@@ -2888,6 +3124,17 @@ export class TelegramSettingTab extends PluginSettingTab {
                 channel.topicId = channel.chatTargets[0]?.topicId;
                 await this.plugin.saveSettings();
                 renderField();
+                fieldEl.querySelector<HTMLInputElement>(".telegram-chat-search")?.focus();
+            }));
+
+            // Backspace in the empty input removes the last chip. Held-down repeats are ignored
+            // so a long press can't clear every target at once.
+            input.addEventListener("keydown", voidListener(async (e: KeyboardEvent) => {
+                if (e.key !== "Backspace" || e.repeat || e.isComposing || input.value) return;
+                const last = channel.chatTargets?.at(-1);
+                if (!last) return;
+                e.preventDefault();
+                await removeTarget(last);
                 fieldEl.querySelector<HTMLInputElement>(".telegram-chat-search")?.focus();
             }));
         };
