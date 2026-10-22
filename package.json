@@ -1,17 +1,18 @@
 {
   "name": "obsidian-publish-to-telegram",
-  "version": "6.3.1",
+  "version": "7.0.1",
   "description": "Post notes directly to Telegram channels, groups and private chats with different presets and advanced publishing settings.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
-    "release": "node esbuild.config.mjs production --outdir fork-release/v6.3.1 && node -e \"const fs=require('fs'),p=require('path');const d='fork-release/v6.3.1';['manifest.json','styles.css','CHANGELOG.md','CHANGELOG_RU.md','README.md','README_RU.md','USER_GUIDE.md','USER_GUIDE_RU.md'].forEach(f=>{if(fs.existsSync(f))fs.copyFileSync(f,p.join(d,f))})\"",
+    "release": "node esbuild.config.mjs production --outdir fork-release/v7.0.1 && node -e \"const fs=require('fs'),p=require('path');const d='fork-release/v7.0.1';['manifest.json','styles.css','CHANGELOG.md','CHANGELOG_RU.md','README.md','README_RU.md','USER_GUIDE.md','USER_GUIDE_RU.md'].forEach(f=>{if(fs.existsSync(f))fs.copyFileSync(f,p.join(d,f))})\"",
     "test": "esbuild tests/*.test.ts --bundle --platform=node --format=cjs --outdir=tests/.tmp --out-extension:.js=.cjs && node --test tests/.tmp/convert.test.cjs tests/.tmp/util.test.cjs tests/.tmp/split.test.cjs tests/.tmp/emoji.test.cjs tests/.tmp/proxy.test.cjs",
     "lint": "npm run lint:ts && npm run lint:css",
     "lint:ts": "eslint .",
     "lint:css": "stylelint \"**/*.css\" --ignore-disables",
-    "lint:fix": "eslint --fix . && stylelint \"**/*.css\" --fix"
+    "lint:fix": "eslint --fix . && stylelint \"**/*.css\" --fix",
+    "test-notes": "node scripts/test-notes.mjs"
   },
   "keywords": [],
   "author": "pan4ratte",
@@ -19,22 +20,22 @@
   "type": "commonjs",
   "devDependencies": {
     "@codemirror/language": "^6.12.4",
-    "@codemirror/state": "6.5.0",
-    "@codemirror/view": "6.38.6",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.13",
     "esbuild": "^0.28.1",
     "eslint": "^9.39.4",
     "eslint-plugin-obsidianmd": "^0.4.1",
-    "obsidian": "^1.13.1",
+    "obsidian": "^1.14.4",
     "stylelint": "^17.15.0",
     "stylelint-config-obsidianmd": "^0.1.0",
     "typescript": "^5.4.5",
     "typescript-eslint": "^8.60.1"
   },
   "dependencies": {
-    "@fuman/net": "^0.0.21",
-    "@mtcute/html-parser": "^0.32.3",
-    "@mtcute/wasm": "^0.32.0",
-    "@mtcute/web": "^0.32.3",
+    "@fuman/net": "^0.0.23",
+    "@mtcute/html-parser": "^0.32.6",
+    "@mtcute/wasm": "^0.32.6",
+    "@mtcute/web": "^0.32.6",
     "@types/qrcode": "^1.5.6",
     "assert": "^2.1.0",
     "buffer": "^6.0.3",
@@ -47,5 +48,8 @@
     "stream-browserify": "^3.0.0",
     "util": "^0.12.5",
     "vm-browserify": "^1.1.2"
+  },
+  "overrides": {
+    "moment": "2.31.0"
   }
 }

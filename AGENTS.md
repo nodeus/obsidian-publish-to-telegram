@@ -26,6 +26,7 @@ npm run lint      # eslint (TypeScript) + stylelint (styles.css)
 npm run lint:fix  # autofix both
 npm test          # esbuild-bundles tests/*.test.ts, runs them with node --test
 npx tsc --noEmit  # type-check — esbuild does not
+npm run test-notes -- push|pull  # sync the manual test notes with the dev vault
 ```
 
 Run `npm run lint` and `npm test` after changes, and `npx tsc --noEmit` to make sure you
@@ -57,6 +58,8 @@ haven't added type errors. The repository is checked out inside a development va
   the user guide and changelog `.md` files, which are bundled as text and shown in-app.
 - `shims/` — browser shims for Node built-ins mtcute expects (see `esbuild.config.mjs`).
 - `tests/` — Node tests for the Obsidian-free modules only.
+- `test-notes/` — manual test notes for Obsidian, one per feature (Russian); synced with the dev
+  vault by `scripts/test-notes.mjs`. See "Manual test notes" in `CONTRIBUTING.md`.
 
 ## Constraints and gotchas
 
@@ -69,7 +72,9 @@ haven't added type errors. The repository is checked out inside a development va
   false }` lowers it to a `require` the renderer can resolve. Never import them statically —
   the bundle has to load on mobile, where they don't exist.
 - **Rich Messages are sent as server-parsed markdown** (`type: "markdown"`). Don't switch to the
-  `blocks` form — see "Inline buttons under a post" in `CONTRIBUTING.md`.
+  `blocks` form: the server parser does headings, tables, collages and the rest, and also turns
+  `<tg-button-row>` tags into buttons, which is how `account-rich` posts carry them
+  (`buttonsToRichMarkdown` in `src/markdown.ts`).
 - **Classic posts must be one message.** If a classic (non-rich) post's attachments would
   produce more than one message, it is refused up front (`MIXED_MEDIA_CLASSIC`) rather than
   sent in pieces. The account path also refuses photo+video albums. This is deliberate — don't
@@ -113,6 +118,12 @@ haven't added type errors. The repository is checked out inside a development va
 - When you investigate a feature and decide not to build it, add an entry under
   **Deferred ideas** in `CONTRIBUTING.md`: the versions it was checked against, the blocker,
   and when to revisit. Leave a pointer comment in the code where someone would reach for it.
+- **Every new feature gets its own new test note** in `test-notes/`, in the folder for its
+  section of the user guide, describing the steps and the expected result. That note must pass:
+  the feature isn't finished, and isn't committed, until the maintainer has published the note
+  in Obsidian and confirmed the result matches what it expects. Push it to the vault
+  (`npm run test-notes -- push`) for testing and commit it with the feature. Error cases go in
+  a separate note in `13 Ошибки`. Changes to an existing feature update its existing note.
 
 ## Releases and git
 
@@ -120,7 +131,10 @@ haven't added type errors. The repository is checked out inside a development va
   which builds, attests and publishes a GitHub release. Its notes are the `## x.y.z` section of
   `CHANGELOG.md`. `manifest.json` and `package.json` versions must match or the workflow fails;
   also update `package-lock.json` and add the version to `versions.json`.
-- Don't commit, push or release unless the maintainer asks.
+- Commit each finished piece of work without being asked (after the maintainer confirms it works,
+  if it needs testing in Obsidian), under the configured git identity, with one short English
+  subject line in the existing style ("New feature: Full proxy support", "mtcute upgraded",
+  "Docs"). Don't push or release unless the maintainer asks.
 - Don't add `Co-Authored-By` or other AI attribution trailers to commits.
 
 ## Fork additions (nodeus)
@@ -140,22 +154,34 @@ builds a manual-install bundle into `fork-release/vX.Y.Z/` (minified `main.js` +
 | `main.ts` | Editor menu `MENU_INSERT_CONTENT_MARKERS` + `insertContentMarkers()` |
 | `src/gui.ts` | Two global settings in `generalCard` + two per-preset settings in `channelDiv` (empty string deletes the override) |
 | `lang/en.ts`, `lang/ru.ts` | `SETTING_POST_START/END_MARKER_*` + `MENU_INSERT_CONTENT_MARKERS` |
+| `esbuild.config.mjs` | `--outdir` support the `release` script relies on |
+| `README*.md`, `USER_GUIDE*.md` | Marker section + section renumbering |
+| `CHANGELOG*.md` | `Content markers feature (fork)` block, moved to the newest `##` heading |
+| `package.json`, `manifest.json`, `versions.json` | Version bump + `release` script |
 
 When merging upstream, check that these marker hunks survive; marker logic must stay
 parallel in both `sendNoteToTelegram` and `sendNoteViaBotApi`.
 
-**Upstream merge checklist** (from the 6.2.3 merge experience):
+**Upstream merge checklist:**
 
+- Upstream history diverges from the fork at `9a1f4e7`, so upstream commits are *not*
+  ancestors of `main` and a plain `git merge upstream/main` is conflict-heavy. The working
+  approach (used for 6.3.0 and 7.0.0) is: branch, `git checkout upstream/main -- .` to adopt
+  the upstream tree, then re-apply the fork hunks above by hand.
 - Upstream keeps *unreleased* `## x.y.z` sections at the top of `CHANGELOG.md`/`CHANGELOG_RU.md`
   ahead of the actual release. Check them before picking the fork bump number, or the fork
   version will collide with upstream's next release.
 - Fork changelog convention: on bump, *move* the `Content markers feature (fork)` block to the
   newest `##` heading (don't duplicate it) — the release notes are taken from that section.
-- `src/gui.ts` auto-merges, but global marker settings must end up inside `generalCard`
-  (upstream groups general options into one card), not directly in `containerEl`.
-- `styles.css` auto-merge can duplicate the `.telegram-settings-anchor` / `.telegram-settings-group`
-  rules (upstream now ships its own copies next to the fork's). Deduplicate and run
-  `npx stylelint "styles.css"` afterwards.
+- `src/gui.ts` global marker settings must end up inside `generalCard` (upstream groups general
+  options into one card), not directly in `containerEl`; the per-preset ones go inside the
+  preset card after the default-preset toggle.
+- `esbuild.config.mjs`: upstream doesn't ship the `--outdir` patch, so it must be re-applied —
+  otherwise `npm run release` would overwrite the live `main.js` instead of writing to
+  `fork-release/vX.Y.Z/`.
+- Docs mirroring: the fork adds the marker section as a top-level `### 7.` in both `README`s
+  and as `### 3.2` in both `USER_GUIDE`s; upstream sections below shift by one (e.g. Buttons
+  becomes `3.5` in the guide).
 - `npm run lint` also lints the fork's untracked dirs (`.opencode/`, `fork-release/`, `docs/`),
   so it is noisy by design. For a clean signal lint tracked sources directly:
   `npx eslint main.ts src/ lang/` and `npx stylelint "styles.css"`.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mdToTelegramHtml, obsidianToRichMarkdown } from '../src/markdown';
+import { mdToTelegramHtml, obsidianToRichMarkdown, rewriteEmbeds, richKindForExt, parseButtons, parseButtonRows, removeButtonBlocks, buttonsToRichMarkdown } from '../src/markdown';
 
 // `expect(x).toBe(y)` over node:assert, so the ported test bodies stay unchanged.
 function expect(received: unknown) {
@@ -319,4 +319,94 @@ test('Rich: nothing is injected inside a container block', () => {
 test('Classic HTML still collapses the blank lines its own conversion introduces', () => {
   const markdown = 'first\n\n\n\nsecond';
   expect(mdToTelegramHtml(markdown)).toBe('first\n\nsecond');
+});
+
+test('Rich: uploaded-attachment refs are kept, unresolved local embeds dropped', () => {
+  const markdown = 'Before\n\n![](tg://photo?id=m0)\n\n![](tg://document?id=m1)\n\n![[note.md]]\n\nAfter';
+  const out = obsidianToRichMarkdown(markdown);
+  assert.ok(out.includes('![](tg://photo?id=m0)'), out);
+  assert.ok(out.includes('![](tg://document?id=m1)'), out);
+  assert.ok(!out.includes('note.md'), out);
+});
+
+test('Rich: kind for file extension', () => {
+  expect(richKindForExt('png')).toBe('photo');
+  expect(richKindForExt('gif')).toBe('video');
+  expect(richKindForExt('mp4')).toBe('video');
+  expect(richKindForExt('mp3')).toBe('audio');
+  expect(richKindForExt('pdf')).toBe('document');
+  expect(richKindForExt('zip')).toBe('document');
+  expect(richKindForExt('md')).toBe('document');
+});
+
+test('Rich: rewriteEmbeds offers every embed form and skips commented-out ones', () => {
+  const seen: string[] = [];
+  const out = rewriteEmbeds(
+    '![[a.pdf|300]] ![alt](b.png "title") !(c.zip)[x] %% ![[d.pdf]] %% ![[keep.md]]',
+    target => { seen.push(target); return target.startsWith('keep') ? null : 'R'; },
+  );
+  assert.deepEqual(seen, ['a.pdf', 'keep.md', 'b.png "title"', 'c.zip']);
+  expect(out).toBe('R R R  ![[keep.md]]');
+});
+
+const BUTTONS_NOTE = [
+  'Post text.',
+  '',
+  '```tg-buttons',
+  '<button href="https://example.com" color="green">Website</button> <button copy="PROMO &amp; CO">Copy code</button>',
+  `<button href='https://t.me/example' emoji="[👍](tg://emoji?id=5368324170671202286)" color="danger">Channel</button>`,
+  '<button disabled>Sold out</button> <button>Nothing</button>',
+  '```',
+  '',
+  'After.',
+].join('\n');
+
+test('Buttons: each line is a row, each <button> a button with its properties', () => {
+  assert.deepEqual(parseButtons(BUTTONS_NOTE), [
+    [
+      { text: 'Website', url: 'https://example.com', color: 'success' },
+      { text: 'Copy code', copy: 'PROMO & CO' },
+    ],
+    [{ text: 'Channel', url: 'https://t.me/example', color: 'danger', emojiId: '5368324170671202286', emojiFallback: '👍' }],
+    [{ text: 'Sold out', disabled: true }, { text: 'Nothing' }],
+  ]);
+});
+
+test('Buttons: colour names and a bare emoji id', () => {
+  assert.deepEqual(parseButtonRows('<button href="https://a.com" color="Blue" emoji="123456789">A</button>'), [
+    [{ text: 'A', url: 'https://a.com', color: 'primary', emojiId: '123456789' }],
+  ]);
+});
+
+test('Buttons: commented-out blocks and other code blocks are ignored', () => {
+  const note = '%%\n```tg-buttons\n<button href="https://a.com">A</button>\n```\n%%\n```html\n<button href="https://b.com">B</button>\n```';
+  assert.deepEqual(parseButtons(note), []);
+  assert.ok(removeButtonBlocks(note).includes('```html\n<button href="https://b.com">B</button>\n```'));
+});
+
+test('Buttons: tags inside a label are dropped', () => {
+  assert.deepEqual(parseButtonRows('<button href="https://a.com"><b>Bold</b> <i><u>text</u></i></button>'), [
+    [{ text: 'Bold text', url: 'https://a.com' }],
+  ]);
+});
+
+test('Buttons: the block never reaches the message text', () => {
+  expect(mdToTelegramHtml(BUTTONS_NOTE)).toBe('Post text.\n\nAfter.');
+  assert.ok(!obsidianToRichMarkdown(BUTTONS_NOTE).includes('button'));
+});
+
+test('Buttons: rich markdown rows for account posts', () => {
+  assert.equal(buttonsToRichMarkdown(parseButtons(BUTTONS_NOTE).slice(0, 2)), [
+    '<tg-button-row>',
+    '  <tg-button type="url" url="https://example.com" style="success">Website</tg-button>',
+    '  <tg-button type="copy_text" text="PROMO &amp; CO">Copy code</tg-button>',
+    '</tg-button-row>',
+    '<tg-button-row>',
+    '  <tg-button type="url" url="https://t.me/example" style="danger"><tg-emoji emoji-id="5368324170671202286">👍</tg-emoji> Channel</tg-button>',
+    '</tg-button-row>',
+  ].join('\n'));
+  assert.equal(buttonsToRichMarkdown([[{ text: 'Sold <out>', disabled: true, url: 'https://a.com' }]]),
+    '<tg-button-row>\n  <tg-button type="disabled">Sold &lt;out&gt;</tg-button>\n</tg-button-row>');
+  assert.equal(buttonsToRichMarkdown([]), '');
+  assert.throws(() => buttonsToRichMarkdown(parseButtons(BUTTONS_NOTE)), /BUTTON_NO_ACTION/);
 });

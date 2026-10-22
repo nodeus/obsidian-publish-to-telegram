@@ -15,12 +15,12 @@ export function isRichEmbeddableUrl(rawTarget: string): boolean {
     return /^https?:\/\//i.test(url) && RICH_MEDIA_EXT.test(url);
 }
 
-// True for a `tg://photo|video|audio?id=…` reference to an uploaded rich-message
+// True for a `tg://photo|video|audio|document?id=…` reference to an uploaded rich-message
 // attachment (see telegram.ts collectRichMedia). Such embeds are kept in the Rich Markdown
 // so Telegram renders the uploaded local file inline, just like a web media URL.
 export function isRichAttachmentRef(rawTarget: string): boolean {
     const url = rawTarget.split(/\s+["']/)[0].trim();
-    return /^tg:\/\/(?:photo|video|audio)\?id=/i.test(url);
+    return /^tg:\/\/(?:photo|video|audio|document)\?id=/i.test(url);
 }
 
 // Removes %% … %% and <!-- … --> comment regions (and any orphaned <!-- opener). Callers
@@ -59,7 +59,7 @@ function stripCommentsPreservingCode(text: string): string {
 // preserved so Telegram renders them as media blocks. The GramJS HTML path leaves
 // it false because that parser can't express URL media blocks.
 export function stripObsidianSyntax(body: string, opts: { keepRichMediaEmbeds?: boolean } = {}): string {
-    return stripCommentsPreservingCode(body)         // comments (but keep those inside code)
+    return removeButtonBlocks(stripCommentsPreservingCode(body))   // comments (but keep those inside code), then buttons
         .replace(/!\[\[[^\]]*\]\]/g, "")           // Strip wikilink embeds (always local)
         .replace(/!\[[^\]]*\]\(([^)]*)\)/g, (match, target: string) =>
             opts.keepRichMediaEmbeds && (isRichEmbeddableUrl(target) || isRichAttachmentRef(target)) ? match : "")
@@ -76,6 +76,173 @@ export function stripObsidianSyntax(body: string, opts: { keepRichMediaEmbeds?: 
 // block should still be excluded from the actual attachments.
 export function stripComments(body: string): string {
     return removeCommentRegions(body);
+}
+
+// ─── Inline buttons ───────────────────────────────────────────────────────────
+
+// Buttons under a post are written as a `tg-buttons` code block: one line per row, one
+// <button> element per button, its attributes being Telegram's button properties.
+//
+//   ```tg-buttons
+//   <button href="https://example.com" color="green">Website</button> <button copy="PROMO">Copy code</button>
+//   <button href="https://t.me/example" emoji="5368324170671202286">Channel</button>
+//   <button disabled>Sold out</button>
+//   ```
+//
+// A code block rather than raw HTML because Obsidian's sanitizer strips unknown elements and
+// their attributes, while a code block processor (src/buttons.ts) renders the same way in the
+// editor, reading view and the publishing preview. The block is never part of the message text
+// (stripObsidianSyntax removes it); the send paths read it separately (parseButtons). Bots send
+// it as reply_markup; "account-rich" appends it to the message as `<tg-button-row>` blocks
+// (buttonsToRichMarkdown), since only bots can attach reply_markup. Classic account posts
+// can't have buttons.
+
+// Telegram's button styles. `color` takes these or the colour each one is drawn in.
+export type ButtonColor = "danger" | "success" | "primary";
+const BUTTON_COLORS: Record<string, ButtonColor> = {
+    red: "danger", danger: "danger",
+    green: "success", success: "success",
+    blue: "primary", primary: "primary",
+};
+
+// One button. Exactly one action is sent: `disabled`, else `url`, else `copy`; a button with
+// none of them is refused on publish (BUTTON_NO_ACTION).
+export interface InlineButton {
+    text: string;
+    url?: string;
+    copy?: string;
+    disabled?: boolean;
+    color?: ButtonColor;
+    emojiId?: string;
+    // The emoji the picker wrote as the custom emoji's stand-in, when `emoji` was given in the
+    // picker's own `[👍](tg://emoji?id=…)` form.
+    emojiFallback?: string;
+}
+
+// A `tg-buttons` code block, fence included: the closing fence repeats the opening one.
+const BUTTON_BLOCK = /^[ \t]*(`{3,}|~{3,})[ \t]*tg-buttons[ \t]*\n([\s\S]*?)^[ \t]*\1[ \t]*$\n?/gm;
+const BUTTON_TAG = /<button\b([^>]*)>([\s\S]*?)<\/button\s*>/gi;
+const BUTTON_ATTR = /([a-zA-Z][\w-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+
+function decodeEntities(text: string): string {
+    return text
+        .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(parseInt(n, 10)))
+        .replace(/&#x([\da-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
+        .replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'")
+        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ")
+        .replace(/&amp;/g, "&");
+}
+
+// A button label is plain text, so any tags inside it are dropped. One pass already takes
+// everything from a `<` to the next `>`; it's repeated until nothing changes because that's
+// the form code scanning accepts as complete sanitising. The label is never used as HTML
+// either way: it's rendered as text and escaped for Rich messages.
+function stripTags(html: string): string {
+    let previous: string;
+    do {
+        previous = html;
+        html = html.replace(/<[^>]*>/g, "");
+    } while (html !== previous);
+    return html;
+}
+
+function parseButton(attrText: string, inner: string): InlineButton {
+    const attrs = new Map<string, string>();
+    for (const m of attrText.matchAll(BUTTON_ATTR)) {
+        attrs.set(m[1].toLowerCase(), decodeEntities(m[2] ?? m[3] ?? m[4] ?? ""));
+    }
+    const button: InlineButton = { text: decodeEntities(stripTags(inner).trim()) };
+    if (attrs.has("disabled")) button.disabled = true;
+    const href = attrs.get("href")?.trim();
+    if (href) button.url = href;
+    const copy = attrs.get("copy");
+    if (copy) button.copy = copy;
+    const color = BUTTON_COLORS[attrs.get("color")?.trim().toLowerCase() ?? ""];
+    if (color) button.color = color;
+    // An id, or the picker's `[👍](tg://emoji?id=…)` pasted in whole.
+    const emoji = attrs.get("emoji") ?? "";
+    const emojiId = /(\d{5,})/.exec(emoji)?.[1];
+    if (emojiId) {
+        button.emojiId = emojiId;
+        const fallback = /^\s*\[([^\]]+)\]/.exec(emoji)?.[1];
+        if (fallback) button.emojiFallback = fallback;
+    }
+    return button;
+}
+
+// The rows one `tg-buttons` block's content describes: each line holding at least one
+// <button> is a row. Used both to send the block and to render it.
+export function parseButtonRows(source: string): InlineButton[][] {
+    const rows: InlineButton[][] = [];
+    for (const line of source.split("\n")) {
+        const row = Array.from(line.matchAll(BUTTON_TAG), m => parseButton(m[1], m[2]));
+        if (row.length > 0) rows.push(row);
+    }
+    return rows;
+}
+
+// Removes every `tg-buttons` block from the text.
+export function removeButtonBlocks(body: string): string {
+    return body.replace(BUTTON_BLOCK, "");
+}
+
+// The button rows of every `tg-buttons` block in a post, in order. Commented-out blocks are
+// skipped.
+export function parseButtons(body: string): InlineButton[][] {
+    return Array.from(stripComments(body).matchAll(BUTTON_BLOCK), m => parseButtonRows(m[2])).flat();
+}
+
+function escAttr(s: string): string {
+    return escHtml(s).replace(/"/g, "&quot;");
+}
+
+// A post's buttons as Rich Markdown, or "" when it has none: one `<tg-button-row>` per row,
+// which Telegram's server-side parser turns into button blocks. This is how an account posts
+// buttons — the User API keeps reply_markup for bots, but a Rich Message may hold button
+// blocks. Exactly one action per button, as on the bot path; one with none is refused.
+export function buttonsToRichMarkdown(rows: InlineButton[][]): string {
+    return rows.map(row => {
+        const buttons = row.map(button => {
+            let attrs: string;
+            if (button.disabled) attrs = `type="disabled"`;
+            else if (button.url) attrs = `type="url" url="${escAttr(button.url)}"`;
+            else if (button.copy) attrs = `type="copy_text" text="${escAttr(button.copy)}"`;
+            else throw new Error("BUTTON_NO_ACTION");
+            if (button.color) attrs += ` style="${button.color}"`;
+            const emoji = button.emojiId
+                ? `<tg-emoji emoji-id="${button.emojiId}">${escHtml(button.emojiFallback ?? "")}</tg-emoji>`
+                : "";
+            const label = [emoji, escHtml(button.text)].filter(Boolean).join(" ");
+            return `  <tg-button ${attrs}>${label}</tg-button>`;
+        });
+        return `<tg-button-row>\n${buttons.join("\n")}\n</tg-button-row>`;
+    }).join("\n");
+}
+
+// ─── Rich-message attachments ─────────────────────────────────────────────────
+
+// The rich-message reference kind (tg://<kind>?id=…) for a file extension. GIFs ride as
+// videos (animations); any other file (PDF, .docx, .zip, an embedded note…) is a document
+// (tg://document, Bot API 10.3).
+export type RichKind = "photo" | "video" | "audio" | "document";
+const RICH_PHOTO_EXTS = new Set(["jpg", "jpeg", "png", "webp"]);
+const RICH_VIDEO_EXTS = new Set(["mp4", "mov", "avi", "mkv", "webm", "gif"]);
+const RICH_AUDIO_EXTS = new Set(["mp3", "ogg", "m4a", "wav", "flac"]);
+export function richKindForExt(ext: string): RichKind {
+    if (RICH_PHOTO_EXTS.has(ext)) return "photo";
+    if (RICH_VIDEO_EXTS.has(ext)) return "video";
+    if (RICH_AUDIO_EXTS.has(ext)) return "audio";
+    return "document";
+}
+
+// Drops commented-out regions, then offers every embed's target (the path or URL, before any
+// "title") to `replace`. A string return replaces the whole embed; null leaves it as written.
+// Shared by the account and bot rich paths, which turn local embeds into tg://…?id= references.
+export function rewriteEmbeds(body: string, replace: (target: string) => string | null): string {
+    return stripComments(body)
+        .replace(/!\[\[([^\]|#]+?)(?:[|#][^\]]*)?\]\]/g, (m, p: string) => replace(p) ?? m)
+        .replace(/!\[[^\]]*\]\(([^)]+)\)/g, (m, p: string) => replace(p) ?? m)
+        .replace(/!\(([^)]+)\)\[[^\]]*\]/g, (m, p: string) => replace(p) ?? m);
 }
 
 export function escHtml(s: string): string {

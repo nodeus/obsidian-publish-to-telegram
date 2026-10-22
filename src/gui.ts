@@ -1,4 +1,4 @@
-import { App, Modal, Component, ButtonComponent, ToggleComponent, Menu, Notice, TFile, MarkdownRenderer, PluginSettingTab, Setting, TextComponent, DropdownComponent, setIcon, setTooltip, displayTooltip, addIcon, getIcon, requestUrl, AbstractInputSuggest, Platform } from "obsidian";
+import { App, Modal, Component, ButtonComponent, ToggleComponent, Menu, Notice, TFile, MarkdownRenderer, PluginSettingTab, Setting, TextComponent, DropdownComponent, setIcon, setTooltip, displayTooltip, addIcon, getIcon, requestUrl, AbstractInputSuggest, Platform, parseLinktext, moment } from "obsidian";
 import type { SettingDefinitionItem } from "obsidian";
 import type { TelegramClient } from "@mtcute/web";
 import { t, getUserGuideContent, getChangelogContent } from "../lang/helpers";
@@ -8,10 +8,10 @@ import { TelegramChannel, TelegramSecrets, BotToken, PostMethod, ChatTarget, Spl
 import { createClient, buildClient, getUserDialogs, DialogData, parseLinkComponents, checkProxy, AUTH_API_ID, AUTH_API_HASH } from "./telegram";
 import { parseProxyLink, isValidMtProxySecret, proxyCarriesBots, defaultProxyPort, type ParsedProxy } from "./proxy-link";
 import { proxiesSupported } from "./proxy";
-import { parseSplitPosts, linksMatch, parseChatTargetInput, type SplitPost } from "./split";
-import { stripComments } from "./markdown";
+import { parseSplitPosts, linksMatch, parseChatTargetInput, parseReplyTargetInput, type SplitPost } from "./split";
+import { stripComments, richKindForExt } from "./markdown";
 import { getBotInfo } from "./telegram-bot";
-import { errMessage, retry, withTimeout } from "./util";
+import { errMessage, retry, withTimeout, formatFileSize } from "./util";
 
 // How long to wait on each network step of revoking a superseded session (connect,
 // then log out) before giving up and completing the login regardless.
@@ -176,6 +176,27 @@ function voidListener<E extends Event = Event>(handler: (evt: E) => Promise<void
     return (evt: E) => { void handler(evt); };
 }
 
+// Files classic methods send as documents; any other file goes out with a rich method only.
+const CLASSIC_DOCUMENT_EXTS = new Set(["pdf", "md"]);
+// Files that read as text get the lined page icon; anything else the plain one.
+const TEXT_DOCUMENT_EXTS = new Set(["pdf", "md", "txt", "rtf", "doc", "docx", "odt", "pages"]);
+
+// A document as Telegram draws it in a message: a round accent badge with a file icon, then the
+// file name over its size. A web file has no size to show, so its extension stands in.
+function createFileBlock(name: string, extension: string, size?: number): HTMLElement {
+    const ext = extension.toLowerCase();
+    const block = createDiv({ cls: "telegram-file" });
+    if (!CLASSIC_DOCUMENT_EXTS.has(ext)) block.addClass("is-rich-only");
+    setIcon(block.createDiv("telegram-file-icon"), TEXT_DOCUMENT_EXTS.has(ext) ? "file-text" : "file");
+    const info = block.createDiv("telegram-file-info");
+    info.createDiv({ cls: "telegram-file-name", text: name });
+    info.createDiv({
+        cls: "telegram-file-meta",
+        text: size === undefined ? ext.toUpperCase() : formatFileSize(size, t.FILE_SIZE_UNITS, moment.locale()),
+    });
+    return block;
+}
+
 // The nearest ancestor that actually scrolls `el` — the settings pane, or the modal content
 // when the same UI is drawn inside a modal. Returns null when nothing above it scrolls.
 function scrollParentOf(el: HTMLElement): HTMLElement | null {
@@ -188,9 +209,16 @@ function scrollParentOf(el: HTMLElement): HTMLElement | null {
 
 // Chip text for a chat target. Picked chats carry a resolved title; a manually entered
 // forum topic has none, so show it in the same `<id>/<topicId>` form it was typed in.
+// A reply target (a pasted post link) names the message it replies to as well.
 function chatTargetLabel(target: ChatTarget): string {
-    if (target.title) return target.title;
-    return target.topicId ? `${target.id}/${target.topicId}` : target.id;
+    const chat = target.title ?? (target.topicId ? `${target.id}/${target.topicId}` : target.id);
+    if (target.replyTo === undefined) return chat;
+    return t.ADVANCED_ADHOC_REPLY_CHIP.replace("{id}", String(target.replyTo)).replace("{chat}", chat);
+}
+
+// Two chips are the same target when they post to the same chat, topic and reply.
+function sameChatTarget(a: ChatTarget, b: ChatTarget): boolean {
+    return a.id === b.id && a.topicId === b.topicId && a.replyTo === b.replyTo;
 }
 
 // ─── Channel resolution helpers ───────────────────────────────────────────────
@@ -224,6 +252,33 @@ async function fetchEntityInfo(link: string, secrets?: TelegramSecrets): Promise
     }
 }
 
+// Looks up a pasted reply target for its chip: the chat title, with the topic name for a reply
+// inside a topic. For a `t.me/<chat>/<n>` link (`maybeTopic`) it also checks whether <n> is a
+// forum topic rather than a message, since Telegram's "Copy link" on a topic gives the same
+// form. Null when this account can't read the chat.
+async function fetchReplyTargetInfo(target: ChatTarget, maybeTopic: boolean, secrets: TelegramSecrets): Promise<{ title: string; isTopic: boolean } | null> {
+    const entity: string | number = /^-?\d+$/.test(target.id) ? parseInt(target.id) : target.id;
+    const client = await createClient(secrets.telegramSession, secrets.telegramApiId, secrets.telegramApiHash).catch(() => null);
+    if (!client) return null;
+    try {
+        const chat = await client.getPeer(entity);
+        const title = chat.displayName || (chat.username ? `@${chat.username}` : target.id);
+        const topicId = target.topicId ?? (maybeTopic ? target.replyTo : undefined);
+        if (!("isForum" in chat && chat.isForum) || topicId === undefined) return { title, isTopic: false };
+        try {
+            const [topic] = await client.getForumTopicsById(entity, topicId);
+            if (topic?.id === topicId && topic.title) {
+                return { title: `${title}: ${topic.title}`, isTopic: target.topicId === undefined };
+            }
+        } catch { /* not a topic, or its name is unavailable */ }
+        return { title, isTopic: false };
+    } catch {
+        return null;
+    } finally {
+        await client.destroy().catch(() => {});
+    }
+}
+
 // Resolves a link's chat info by trying each authorized account in turn. The account that
 // published a stored link isn't necessarily the primary one, and an account can only read a
 // chat it belongs to — so when one account can't access the chat, the remaining accounts are
@@ -239,6 +294,25 @@ async function fetchEntityInfoAnyAccount(link: string, plugin: SendToTelegramPlu
 }
 
 // The selectable posting methods with their localized labels, in display order.
+// One icon per method, shared by the preset's method picker and the preset creation card:
+// person for accounts, robot for bots; the rich variant of each adds a pen or a message.
+const METHOD_ICONS: Record<PostMethod, string> = {
+    "account": "user",
+    "account-rich": "user-pen",
+    "bot": "bot",
+    "bot-rich": "bot-message-square",
+};
+
+// What each method is good for, in a line — the preset creation card compares them.
+function methodNote(method: PostMethod): string {
+    switch (method) {
+        case "account": return t.METHOD_NOTE_ACCOUNT;
+        case "account-rich": return t.METHOD_NOTE_ACCOUNT_RICH;
+        case "bot": return t.METHOD_NOTE_BOT;
+        case "bot-rich": return t.METHOD_NOTE_BOT_RICH;
+    }
+}
+
 function methodOptions(): Array<[PostMethod, string]> {
     return [
         ["account", t.METHOD_ACCOUNT],
@@ -299,6 +373,10 @@ interface CardRow {
     // Repaints the previewed text for the chosen method — currently the heading downgrade a
     // classic method applies. Late-bound, like the other preview updaters.
     updateTextStyle: () => void;
+    // Set while every chosen method is the classic "account" one: it can't send buttons (bots
+    // attach them as reply_markup, "account-rich" as button blocks), so its preview hides them.
+    buttonsBlocked: boolean;
+    updateButtons: () => void;
     onlineOn: boolean;
     scheduleValue: string;
     // Method-conflict flags + visual re-appliers. A blocked control LOOKS reset (no active
@@ -598,6 +676,7 @@ export class MultiPresetModal extends Modal {
         for (const row of this.allCards()) {
             row.richBlocked = anyRich;
             row.classicMethod = methods.length > 0 && !anyRich;
+            row.buttonsBlocked = methods.length > 0 && methods.every(m => m === "account");
             row.applyRichState();
         }
     }
@@ -840,6 +919,11 @@ export class MultiPresetModal extends Modal {
 
         for (const target of this.adhocTargets) {
             const chip = fieldEl.createSpan({ cls: "telegram-chat-chip" });
+            // A pasted post link: the post goes out as a reply to that message.
+            if (target.replyTo !== undefined) {
+                setIcon(chip.createSpan({ cls: "telegram-chat-chip-icon" }), "reply");
+                setTooltip(chip, t.ADVANCED_ADHOC_REPLY_TOOLTIP);
+            }
             chip.createSpan({ text: chatTargetLabel(target), cls: "telegram-chat-chip-text" });
             const removeBtn = chip.createEl("button", { cls: "telegram-chat-chip-remove" });
             setIcon(removeBtn, "x");
@@ -847,7 +931,7 @@ export class MultiPresetModal extends Modal {
             removeBtn.addEventListener("mouseleave", () => chip.classList.remove("remove-hover"));
             removeBtn.addEventListener("click", (e: MouseEvent) => {
                 e.stopPropagation();
-                this.adhocTargets = this.adhocTargets.filter(x => !(x.id === target.id && x.topicId === target.topicId));
+                this.adhocTargets = this.adhocTargets.filter(x => x !== target);
                 this.renderAdhocPickerField();
             });
         }
@@ -896,11 +980,12 @@ export class MultiPresetModal extends Modal {
                     suggest = new ChatSuggest(
                         this.app, input,
                         () => this.dialogsFor(accountId).fetch,
-                        () => this.adhocTargets,
+                        // A reply chip doesn't use up its chat: the chat can still be picked as a target of its own.
+                        () => this.adhocTargets.filter(x => x.replyTo === undefined),
                     );
                     this.adhocActiveSuggest = suggest;
                     suggest.onPick = async (dialog: DialogData) => {
-                        const isDupe = this.adhocTargets.some(x => x.id === dialog.id && x.topicId === dialog.topicId);
+                        const isDupe = this.adhocTargets.some(x => sameChatTarget(x, { id: dialog.id, topicId: dialog.topicId }));
                         if (!isDupe) this.adhocTargets.push({ id: dialog.id, title: dialog.title, topicId: dialog.topicId });
                         this.renderAdhocPickerField();
                     };
@@ -915,14 +1000,21 @@ export class MultiPresetModal extends Modal {
         // Keyboard-only path: tabbing in and typing arms the picker too.
         input.addEventListener("input", () => { if (!suggest) this.adhocActivatePicker?.(); });
 
-        // Manual entry: Enter adds an @username/ID chip. Registered after the suggest's own
-        // keydown so it fires second (if the suggest picked an item, input.value is empty).
+        // Manual entry: Enter adds an @username/ID chip, or a reply chip for a pasted post link.
+        // Registered after the suggest's own keydown so it fires second (if the suggest picked
+        // an item, input.value is empty).
         input.addEventListener("keydown", (e: KeyboardEvent) => {
             if (e.key !== "Enter") return;
             if (!input.value.trim()) return;
             e.preventDefault();
-            const target = parseChatTargetInput(input.value);
-            if (!this.adhocTargets.some(x => x.id === target.id && x.topicId === target.topicId)) this.adhocTargets.push(target);
+            const reply = parseReplyTargetInput(input.value);
+            const target: ChatTarget = reply
+                ? { id: reply.id, topicId: reply.topicId, replyTo: reply.replyTo }
+                : parseChatTargetInput(input.value);
+            if (!this.adhocTargets.some(x => sameChatTarget(x, target))) {
+                this.adhocTargets.push(target);
+                if (reply) void this.resolveAdhocReplyTarget(target, reply.maybeTopic);
+            }
             this.renderAdhocPickerField();
             this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search")?.focus();
         });
@@ -936,6 +1028,46 @@ export class MultiPresetModal extends Modal {
             this.renderAdhocPickerField();
             this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search")?.focus();
         });
+    }
+
+    // Names a reply chip's chat (it starts out showing the bare id from the link) through the
+    // first account that can read the chat, the chosen author's first. A `t.me/<chat>/<n>` link
+    // that turns out to point at a forum topic becomes a plain topic target. Without an
+    // account that can read the chat, the chip keeps the id.
+    private async resolveAdhocReplyTarget(target: ChatTarget, maybeTopic: boolean): Promise<void> {
+        const authorId = this.adhocAuthor?.type === "account" ? this.adhocAuthor.id : undefined;
+        const accountIds = this.plugin.settings.accounts.map(account => account.id)
+            .sort((a, b) => Number(b === authorId) - Number(a === authorId));
+        for (const accountId of accountIds) {
+            const secrets = this.plugin.getAccountSecrets(accountId);
+            if (!secrets.telegramSession) continue;
+            const info = await fetchReplyTargetInfo(target, maybeTopic, secrets);
+            if (!info) continue;
+            // The chip may have been removed while the lookup ran.
+            if (!this.adhocTargets.includes(target)) return;
+            target.title = info.title;
+            if (info.isTopic) {
+                target.topicId = target.replyTo;
+                delete target.replyTo;
+                // Now a topic target, it may duplicate a chip that's already there.
+                this.adhocTargets = this.adhocTargets.filter(x => x === target || !sameChatTarget(x, target));
+            }
+            this.rerenderAdhocPickerKeepingInput();
+            return;
+        }
+    }
+
+    // Rebuilds the ad-hoc field after a background update without losing what the user is
+    // typing in it.
+    private rerenderAdhocPickerKeepingInput(): void {
+        const oldInput = this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search");
+        const value = oldInput?.value ?? "";
+        const focused = oldInput?.isActiveElement() ?? false;
+        this.renderAdhocPickerField();
+        const input = this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search");
+        if (!input) return;
+        input.value = value;
+        if (focused) input.focus();
     }
 
     // Returns (creating + caching on first use) the dialog-fetch state for an account, so the
@@ -1169,6 +1301,7 @@ export class MultiPresetModal extends Modal {
                 links: this.splitPosts.length === 1 ? this.storedPostLinks : post.links,
                 previewCls: "telegram-split-preview",
                 contentCls: "telegram-split-preview-content",
+                sourcePath: this.file.path,
                 render: async contentEl => {
                     await MarkdownRenderer.render(this.app, cleaned, contentEl, this.file.path, this.splitRenderComponent);
                     return cleaned;
@@ -1212,6 +1345,7 @@ export class MultiPresetModal extends Modal {
                     embedIndex,
                     previewCls: "telegram-split-comment-preview",
                     contentCls: "telegram-split-comment-content",
+                    sourcePath: commentFile.path,
                     render: async contentEl => {
                         const raw = await this.app.vault.cachedRead(commentFile);
                         const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
@@ -1243,6 +1377,8 @@ export class MultiPresetModal extends Modal {
         previewCls: string;
         contentCls: string;
         embedIndex?: number;
+        // The note the message's markdown comes from, which its embeds resolve against.
+        sourcePath: string;
         // Renders the message's markdown into the element and returns that markdown: the
         // classic preview needs the source to size its thematic breaks (collectPlainSwaps).
         render: (contentEl: HTMLElement) => Promise<string>;
@@ -1267,6 +1403,8 @@ export class MultiPresetModal extends Modal {
             hasMedia: false,
             updateMediaPlacement: () => {},
             updateTextStyle: () => {},
+            buttonsBlocked: false,
+            updateButtons: () => {},
             onlineOn: false,
             scheduleValue: "",
             richBlocked: false,
@@ -1431,9 +1569,10 @@ export class MultiPresetModal extends Modal {
             previewModeBtn.toggleClass("is-disabled", row.richBlocked || row.editBlocked || row.ignoreBlocked || row.hasMedia);
             applyAttach();
             applyPreviewMode();
-            // The method also decides how the text itself reads (headings). Late-bound —
-            // a noop until the preview block below is built.
+            // The method also decides how the text itself reads (headings) and whether the
+            // post's buttons go out. Late-bound — noops until the preview block below is built.
             row.updateTextStyle();
+            row.updateButtons();
         };
         // A scheduled date is the one option a comment genuinely can't hold: it is sent as a
         // reply to its post, so it goes out when the post does. "Send when online" is a
@@ -1486,6 +1625,27 @@ export class MultiPresetModal extends Modal {
         // left reading exactly as the note does — as is a preview with no method chosen yet,
         // where there's nothing to predict.
         const mediaEl = previewContentEl.createDiv("telegram-split-media is-hidden");
+        // Telegram draws a post's buttons under the whole message, so each rendered `tg-buttons`
+        // block (src/buttons.ts) is lifted out of wherever the note has it into this row, which
+        // always closes the previewed content — inside it, so the collapsed clamp hides the
+        // buttons along with the rest. A comment's buttons aren't sent at all and are dropped
+        // from its preview.
+        const buttonsEl = createDiv("telegram-split-buttons");
+        const collectButtons = () => {
+            previewContentEl.querySelectorAll<HTMLElement>(".block-language-tg-buttons").forEach(block => {
+                if (isPost) buttonsEl.appendChild(block);
+                else block.remove();
+            });
+        };
+        // Whatever goes at the end of the message (the attachments, the link preview) goes in
+        // just before the buttons while they're shown.
+        const appendToEnd = (el: HTMLElement) => {
+            if (buttonsEl.parentElement === previewContentEl) previewContentEl.insertBefore(el, buttonsEl);
+            else previewContentEl.appendChild(el);
+        };
+        const isAtEnd = (el: HTMLElement): boolean => buttonsEl.parentElement === previewContentEl
+            ? el.nextSibling === buttonsEl
+            : previewContentEl.lastChild === el;
         // Every embed, each with an anchor left where it sits in the text so the inline layout
         // can be restored when the method changes back.
         const mediaNodes: Array<{ el: HTMLElement; anchor: Comment }> = [];
@@ -1513,12 +1673,49 @@ export class MultiPresetModal extends Modal {
             expandBtn.toggle(clipped);
             previewEl.toggleClass("no-expand", !clipped);
         };
+        // Shown while a bot method is among those chosen, or none is chosen yet. A skipped post
+        // keeps them, like the rest of its preview. Hidden, the row leaves the content
+        // altogether: as its last child it would otherwise take the spacing reset the real last
+        // block needs.
+        // Runs on every repaint of the card's settings, so the clamp is only measured again when
+        // the row actually came or went.
+        row.updateButtons = () => {
+            const show = buttonsEl.hasChildNodes() && !row.buttonsBlocked;
+            const shown = buttonsEl.parentElement === previewContentEl;
+            if (show && previewContentEl.lastChild !== buttonsEl) previewContentEl.appendChild(buttonsEl);
+            else if (!show && shown) buttonsEl.remove();
+            else return;
+            window.requestAnimationFrame(refreshExpand);
+        };
+        // Telegram shows a document — any file that isn't a photo, video or audio — as a row: a
+        // round icon, the file name and its size. Obsidian renders those embeds as a PDF viewer,
+        // a transcluded note or a bare file box, so each one is swapped for that row before the
+        // embeds are collected. A web link to a PDF renders as a broken image and is swapped
+        // too. Run once, after the markdown is on the page.
+        const renderFileBlocks = () => {
+            previewContentEl.querySelectorAll<HTMLElement>(".internal-embed[src]").forEach(embed => {
+                if (embed.parentElement?.closest(".internal-embed")) return;
+                const linkpath = parseLinktext(embed.getAttribute("src") ?? "").path;
+                const file = this.app.metadataCache.getFirstLinkpathDest(linkpath, params.sourcePath);
+                if (!(file instanceof TFile) || richKindForExt(file.extension) !== "document") return;
+                embed.replaceWith(createFileBlock(file.name, file.extension, file.stat.size));
+            });
+            previewContentEl.querySelectorAll<HTMLImageElement>("img[src^='http']").forEach(img => {
+                if (linkCardEl.contains(img)) return;
+                const path = img.getAttribute("src")?.split(/[?#]/)[0] ?? "";
+                if (!path.toLowerCase().endsWith(".pdf")) return;
+                let name = path.split("/").pop() || path;
+                try { name = decodeURIComponent(name); } catch { /* keep the raw name */ }
+                img.replaceWith(createFileBlock(name, "pdf"));
+            });
+        };
+
         // Finds the embeds Obsidian rendered and anchors each one in place. Run once, after the
         // markdown is on the page. An <img>/<video> inside a wikilink embed belongs to that
         // embed rather than being an attachment of its own, and the link-preview card's own
         // image isn't part of the note at all.
         const collectMediaNodes = () => {
-            previewContentEl.querySelectorAll<HTMLElement>(".internal-embed, img, video, audio").forEach(el => {
+            previewContentEl.querySelectorAll<HTMLElement>(".internal-embed, .telegram-file, img, video, audio").forEach(el => {
                 if (linkCardEl.contains(el) || mediaEl.contains(el)) return;
                 if (el.parentElement?.closest(".internal-embed")) return;
                 const anchor = document.createComment("tg-media");
@@ -1581,11 +1778,20 @@ export class MultiPresetModal extends Modal {
         row.updateMediaPlacement = () => {
             if (mediaNodes.length === 0) return;
             const asAlbum = row.classicMethod;
+            // Classic methods send only PDFs and notes as documents; any other file goes out
+            // with a rich method alone, so the classic layout leaves it out.
+            for (const { el } of mediaNodes) {
+                if (el.hasClass("telegram-file")) el.toggleClass("is-hidden", asAlbum && el.hasClass("is-rich-only"));
+            }
             if (asAlbum) {
                 for (const { el } of mediaNodes) mediaEl.appendChild(el);
-                mediaEl.toggleClass("is-album", mediaNodes.length > 1);
+                // Telegram tiles a photo/video album but lists documents one under another.
+                const shown = mediaNodes.filter(({ el }) => !el.hasClass("is-hidden"));
+                const documents = shown.length > 0 && shown.every(({ el }) => el.hasClass("telegram-file"));
+                mediaEl.toggleClass("is-album", shown.length > 1 && !documents);
+                mediaEl.toggleClass("is-documents", documents);
                 mediaEl.removeClass("is-hidden");
-                if (row.attachOn && !row.ignoreBlocked) previewContentEl.appendChild(mediaEl);
+                if (row.attachOn && !row.ignoreBlocked) appendToEnd(mediaEl);
                 else previewContentEl.insertBefore(mediaEl, previewContentEl.firstChild);
             } else {
                 for (const { el, anchor } of mediaNodes) anchor.after(el);
@@ -1596,7 +1802,7 @@ export class MultiPresetModal extends Modal {
             // the album holds its contents.
             previewContentEl.querySelectorAll("p").forEach(p => p.toggleClass(
                 "is-emptied",
-                asAlbum && !p.textContent?.trim() && !p.querySelector("img, video, audio, .internal-embed"),
+                asAlbum && !p.textContent?.trim() && !p.querySelector("img, video, audio, .internal-embed, .telegram-file"),
             ));
             window.requestAnimationFrame(refreshExpand);
         };
@@ -1628,6 +1834,7 @@ export class MultiPresetModal extends Modal {
             // text — so with no explicit selection the card falls back to that link.
             const autoUrl = (): string | null => {
                 for (const a of Array.from(previewContentEl.querySelectorAll("a"))) {
+                    if (buttonsEl.contains(a)) continue;
                     const href = a.getAttribute("href") ?? "";
                     if (/^https?:\/\//i.test(href)) return href;
                 }
@@ -1663,8 +1870,8 @@ export class MultiPresetModal extends Modal {
             if (wantTop && previewContentEl.firstChild !== linkCardEl) {
                 previewContentEl.insertBefore(linkCardEl, previewContentEl.firstChild);
                 moved = true;
-            } else if (!wantTop && previewContentEl.lastChild !== linkCardEl) {
-                previewContentEl.appendChild(linkCardEl);
+            } else if (!wantTop && !isAtEnd(linkCardEl)) {
+                appendToEnd(linkCardEl);
                 moved = true;
             }
             // The card always arrives with a fold, wherever it arrives from. A move is a remove
@@ -1706,7 +1913,8 @@ export class MultiPresetModal extends Modal {
         // behaviour of opening the link. Capture phase so the anchor's own handlers never fire.
         previewContentEl.addEventListener("click", (e: MouseEvent) => {
             const anchor = (e.target as HTMLElement).closest("a");
-            if (!anchor || !/^https?:\/\//i.test(anchor.getAttribute("href") ?? "")) return;
+            // A button's link isn't part of the text, so it's never a link-preview source.
+            if (!anchor || buttonsEl.contains(anchor) || !/^https?:\/\//i.test(anchor.getAttribute("href") ?? "")) return;
             if (e.ctrlKey || e.metaKey) return;
             // Nothing to choose on a message that carries attachments: it renders those and no
             // web preview, and unlike a method restriction that can't change while the modal is
@@ -1727,14 +1935,21 @@ export class MultiPresetModal extends Modal {
 
         void params.render(previewContentEl)
             .then(source => window.requestAnimationFrame(() => {
+                // First, so a button's link is neither the message's link preview nor offered
+                // as one.
+                collectButtons();
                 // Explain the click behaviour on every selectable web link.
                 previewContentEl.querySelectorAll<HTMLAnchorElement>("a").forEach(a => {
+                    if (buttonsEl.contains(a)) return;
                     if (/^https?:\/\//i.test(a.getAttribute("href") ?? "")) setTooltip(a, t.ADVANCED_CARD_LINK_TOOLTIP);
                 });
                 // Now that the embeds and links exist, whether this message carries media is
                 // settled — which decides both how the media is laid out and whether the
                 // link-preview options apply at all, so the whole state is re-applied.
+                renderFileBlocks();
                 collectMediaNodes();
+                // Same for the blocks a classic method flattens to text — they are read off
+                // the rendered markdown and the source it came from.
                 collectPlainSwaps(source);
                 row.applyRichState();
                 refreshExpand();
@@ -2341,35 +2556,84 @@ export class TelegramSettingTab extends PluginSettingTab {
     }
 
     /**
-     * Shows a freshly created preset: the card lights up with an accent glow that fades away
-     * (see `.is-just-created` in styles.css) while the pane scrolls smoothly to the card:
-     * centred when it fits the pane, at its top when it does not.
+     * Shows a freshly created preset: the card fades into place (foldPresetCard) while the
+     * pane scrolls smoothly to it: centred when it fits the pane, at its top when it does not.
      */
     private revealNewPreset(card: HTMLElement): void {
-        card.addClass("is-just-created");
-        // Only the glow's own end clears it: animations inside the card bubble up here too.
-        const onEnd = (e: AnimationEvent) => {
-            if (e.target !== card || e.animationName !== "telegram-preset-created") return;
-            card.removeEventListener("animationend", onEnd);
-            card.removeClass("is-just-created");
-        };
-        card.addEventListener("animationend", onEnd);
-
+        // The scroll is worked out before the cards below start sliding, so it aims at the final
+        // layout. A card that fits the pane (with its scroll-margin) is centred in it; a taller one
+        // is brought to the top, so it is read from its start. Either way only as far as the
+        // pane can scroll.
         const scroller = scrollParentOf(card);
-        if (!scroller) return;
-        // A card that fits the pane (with its scroll-margin, the room its glow needs) is centred
-        // in it; a taller one is brought to the top, so it is read from its start. Either way
-        // only as far as the pane can scroll.
-        const margin = parseFloat(card.win.getComputedStyle(card).scrollMarginTop) || 0;
-        const cardRect = card.getBoundingClientRect();
-        const cardTop = scroller.scrollTop + cardRect.top - scroller.getBoundingClientRect().top;
-        const view = scroller.clientHeight;
-        const wanted = cardRect.height + 2 * margin <= view
-            ? cardTop + cardRect.height / 2 - view / 2
-            : cardTop - margin;
-        const target = Math.max(0, Math.min(wanted, scroller.scrollHeight - view));
-        const reduceMotion = card.win.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        scroller.scrollTo({ top: target, behavior: reduceMotion ? "instant" : "smooth" });
+        let target: number | null = null;
+        if (scroller) {
+            const margin = parseFloat(card.win.getComputedStyle(card).scrollMarginTop) || 0;
+            const cardRect = card.getBoundingClientRect();
+            const cardTop = scroller.scrollTop + cardRect.top - scroller.getBoundingClientRect().top;
+            const view = scroller.clientHeight;
+            const wanted = cardRect.height + 2 * margin <= view
+                ? cardTop + cardRect.height / 2 - view / 2
+                : cardTop - margin;
+            target = Math.max(0, Math.min(wanted, scroller.scrollHeight - view));
+        }
+        void this.foldPresetCard(card, "in");
+        if (scroller && target !== null) {
+            const reduceMotion = card.win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            scroller.scrollTo({ top: target, behavior: reduceMotion ? "instant" : "smooth" });
+        }
+    }
+
+    /**
+     * Folds a preset card out of or into the list. Out (a deleted preset): the card fades and
+     * shrinks a little, then drops out and everything below it slides up into its place; it
+     * stays hidden, for the caller's re-render to drop. In (a new preset): the same in reverse —
+     * everything below slides down to make room, then the card fades in. Resolves when done.
+     *
+     * Only transform and opacity are animated, which the compositor runs without laying the
+     * settings tab out again on every frame; the space the card takes changes in one step, and
+     * the sliding is the elements below being moved back from where that step put them.
+     */
+    private async foldPresetCard(card: HTMLElement, direction: "in" | "out"): Promise<void> {
+        if (card.win.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const followers = this.elementsAfter(card);
+        // The space the card takes: from its top to the top of what follows it.
+        const shift = followers.length > 0
+            ? followers[0].getBoundingClientRect().top - card.getBoundingClientRect().top
+            : 0;
+        const fade: Keyframe[] = [
+            { opacity: 1, transform: "scale(1)" },
+            { opacity: 0, transform: "scale(0.98)" },
+        ];
+        const slide = (from: number) => Promise.all(followers.map(el => el.animate(
+            [{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }],
+            { duration: 180, easing: "ease-in-out" },
+        ).finished.catch(() => {})));
+        card.addClass("is-folding");
+
+        if (direction === "out") {
+            await card.animate(fade, { duration: 120, easing: "ease-in", fill: "forwards" }).finished.catch(() => {});
+            card.hide();
+            await slide(shift);
+        } else {
+            // The card stays invisible until the slide has made room for it.
+            await Promise.all([
+                slide(-shift),
+                card.animate([...fade].reverse(), { duration: 120, delay: 180, easing: "ease-out", fill: "backwards" }).finished.catch(() => {}),
+            ]);
+            card.removeClass("is-folding");
+        }
+    }
+
+    // Everything laid out after `el` in the settings tab: its following siblings, then each
+    // ancestor's following siblings, up to the tab's root. It all moves when the card comes or goes.
+    private elementsAfter(el: HTMLElement): HTMLElement[] {
+        const after: HTMLElement[] = [];
+        for (let node: HTMLElement | null = el; node && node !== this.renderRoot; node = node.parentElement) {
+            for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
+                after.push(next as HTMLElement);
+            }
+        }
+        return after;
     }
 
     private disconnectInlineClients(): void {
@@ -2740,34 +3004,22 @@ export class TelegramSettingTab extends PluginSettingTab {
         // ── Presets ──
         new Setting(containerEl).setHeading().setName(t.SECTION_PRESETS);
 
+        // The preset creation card: a title and a pointer to the guide, the four publishing
+        // methods side by side to choose from, the create button, and the links a new preset
+        // may need underneath it, as on the login card.
         const addSection = containerEl.createDiv("telegram-add-preset-section");
-        const infoDiv = addSection.createDiv("telegram-add-preset-info");
-        infoDiv.createDiv({ text: t.SETTING_PRESETS_INTRO_TITLE, cls: "telegram-add-preset-title" });
-        infoDiv.createDiv({ text: t.SETTING_PRESETS_INTRO_DESC, cls: "telegram-add-preset-description" });
+        addSection.createDiv({ text: t.SETTING_PRESETS_INTRO_TITLE, cls: "telegram-add-preset-title" });
+        addSection.createDiv({ text: t.SETTING_PRESETS_INTRO_DESC, cls: "telegram-add-preset-description" });
 
-        const linkRow = addSection.createDiv("telegram-add-preset-button-row");
+        const methodsEl = addSection.createDiv("telegram-add-preset-methods");
+        for (const [method, label] of methodOptions()) {
+            const tile = methodsEl.createDiv("telegram-add-preset-method");
+            setIcon(tile.createSpan({ cls: "telegram-add-preset-method-icon" }), METHOD_ICONS[method]);
+            tile.createDiv({ text: label, cls: "telegram-add-preset-method-name" });
+            tile.createDiv({ text: methodNote(method), cls: "telegram-add-preset-method-note" });
+        }
 
-        new ButtonComponent(linkRow)
-            .setButtonText(t.SETTING_OPEN_USERINFOBOT)
-            .onClick(() => { window.open("https://t.me/userinfobot", "_blank"); })
-            .buttonEl.addClass("telegram-link-button");
-
-        new ButtonComponent(linkRow)
-            .setButtonText(t.SETTING_OPEN_BOTFATHER)
-            .onClick(() => { window.open("https://t.me/BotFather", "_blank"); })
-            .buttonEl.addClass("telegram-link-button");
-
-        new ButtonComponent(linkRow)
-            .setButtonText(t.USER_GUIDE_TITLE)
-            .onClick(() => {
-                new FormattingHelpModal(this.app, getUserGuideContent()).open();
-            })
-            .buttonEl.addClass("telegram-link-button");
-
-        const addRow = addSection.createDiv("telegram-add-preset-button-row");
-
-        new ButtonComponent(addRow)
-            .setButtonText(t.SETTING_CREATE_PRESET_BTN)
+        const addButton = new ButtonComponent(addSection)
             .onClick(async () => {
                 const existingNames = new Set(this.plugin.settings.channels.map(c => c.name));
                 let idx = 1;
@@ -2778,7 +3030,21 @@ export class TelegramSettingTab extends PluginSettingTab {
                 this.rerender();
                 const card = this.renderRoot?.querySelector<HTMLElement>(`.telegram-channel-item[data-preset-id="${CSS.escape(id)}"]`);
                 if (card) this.revealNewPreset(card);
-            }).buttonEl.addClass("telegram-add-button");
+            });
+        addButton.buttonEl.addClass("telegram-add-button");
+        setIcon(addButton.buttonEl.createSpan({ cls: "telegram-add-button-icon" }), "plus");
+        addButton.buttonEl.createSpan({ text: t.SETTING_CREATE_PRESET_BTN });
+
+        const linksEl = addSection.createDiv("telegram-add-preset-links");
+        const link = (icon: string, label: string, onClick: () => void) => {
+            const chip = linksEl.createEl("button", { cls: "telegram-auth-chip" });
+            setIcon(chip.createSpan({ cls: "telegram-auth-chip-icon" }), icon);
+            chip.createSpan({ text: label });
+            chip.addEventListener("click", onClick);
+        };
+        link("book-open", t.USER_GUIDE_TITLE, () => new FormattingHelpModal(this.app, getUserGuideContent()).open());
+        link("external-link", t.SETTING_OPEN_USERINFOBOT, () => window.open("https://t.me/userinfobot", "_blank"));
+        link("external-link", t.SETTING_OPEN_BOTFATHER, () => window.open("https://t.me/BotFather", "_blank"));
 
         this.plugin.settings.channels.forEach((channel, index) => {
             const channelDiv = containerEl.createDiv({ cls: "telegram-channel-item", attr: { "data-preset-id": channel.id } });
@@ -2838,7 +3104,9 @@ export class TelegramSettingTab extends PluginSettingTab {
                             // Bot tokens are shared, named entities now — deleting a preset
                             // must not delete the token (managed via the credentials modal).
                             this.plugin.settings.channels.splice(index, 1);
-                            await this.plugin.saveSettings();
+                            // Saved while the card animates away, so closing the tab midway
+                            // loses nothing.
+                            await Promise.all([this.plugin.saveSettings(), this.foldPresetCard(channelDiv, "out")]);
                             this.rerender();
                         }
                     ).open();
@@ -2934,13 +3202,6 @@ export class TelegramSettingTab extends PluginSettingTab {
         const setting = new Setting(container).setName(t.SETTING_DEFAULT_METHOD_NAME);
         setting.settingEl.addClass("telegram-method-setting");
 
-        // Person for accounts, robot for bots; the rich variant of each adds a pen or a message.
-        const icons: Record<PostMethod, string> = {
-            "account": "user",
-            "account-rich": "user-pen",
-            "bot": "bot",
-            "bot-rich": "bot-message-square",
-        };
         const current = channel.defaultMethod ?? "account";
         const chipsEl = setting.infoEl.createDiv({ cls: "telegram-method-chips" });
 
@@ -2967,36 +3228,50 @@ export class TelegramSettingTab extends PluginSettingTab {
             }
         };
 
+        // After a pick the rebuilt row is first drawn as it was before the pick, then switched to
+        // the new choice, so the chips' colours and borders change along with the outline's slide
+        // instead of jumping ahead of it.
+        const slideFrom = this.methodSlideFrom?.presetId === channel.id ? this.methodSlideFrom.method : null;
+        if (slideFrom) this.methodSlideFrom = null;
+        const shown = slideFrom ?? current;
+        const markSelected = (selectedMethod: PostMethod) => {
+            for (const [value, chip] of chips) {
+                chip.toggleClass("is-selected", value === selectedMethod);
+                chip.setAttribute("aria-pressed", String(value === selectedMethod));
+            }
+        };
+
         for (const [value, label] of methodOptions()) {
-            const selected = value === current;
             const chip = chipsEl.createEl("button", { cls: "telegram-auth-chip" });
-            setIcon(chip.createSpan({ cls: "telegram-auth-chip-icon" }), icons[value]);
+            setIcon(chip.createSpan({ cls: "telegram-auth-chip-icon" }), METHOD_ICONS[value]);
             chip.createSpan({ text: label });
-            chip.toggleClass("is-selected", selected);
-            chip.setAttribute("aria-pressed", String(selected));
             chip.dataset.method = value;
             chips.set(value, chip);
-            chip.addEventListener("click", () => void (async () => {
+            chip.addEventListener("click", () => {
                 if (value === current) return;
                 channel.defaultMethod = value;
-                await this.plugin.saveSettings();
                 // Re-render so the primary/secondary pickers reflect the new method. That
                 // replaces the whole row, so the rebuilt one is told where the outline was.
+                // Saving comes after, so the slide starts on the click rather than once the
+                // settings are written.
                 this.methodSlideFrom = { presetId: channel.id, method: current };
                 this.rerender();
                 // Keeps keyboard users' place; a mouse click shows no focus ring for it.
                 this.renderRoot?.querySelector<HTMLElement>(
                     `.telegram-channel-item[data-preset-id="${CSS.escape(channel.id)}"] .telegram-method-chips [data-method="${value}"]`,
                 )?.focus({ preventScroll: true });
-            })());
+                void this.plugin.saveSettings();
+            });
         }
+        markSelected(shown);
 
-        // After a pick the outline starts on the previous choice and travels to the new one;
-        // otherwise it is simply put in place.
-        const slideFrom = this.methodSlideFrom?.presetId === channel.id ? this.methodSlideFrom.method : null;
-        if (slideFrom) this.methodSlideFrom = null;
-        placeOutline(chips.get(slideFrom ?? current), true);
-        if (slideFrom) placeOutline(chips.get(current), false);
+        // The instant placement's layout read also commits the chips' pre-pick state, so the
+        // switch below transitions from it.
+        placeOutline(chips.get(shown), true);
+        if (slideFrom) {
+            markSelected(current);
+            placeOutline(chips.get(current), false);
+        }
 
         // The chips share the row's width, so a resized pane or a rewrapped row moves them: put
         // the outline back in place without travelling. This also places it once the row is
