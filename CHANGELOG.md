@@ -1,10 +1,32 @@
 # Changelog
 
-## 6.3.1
+## 7.0.1
 
 ### Content markers feature (fork)
 
 * **Post content markers.** A new feature allowing you to mark a specific portion of a note for publication using start and end markers. Text between `:::post-start-here` and `:::post-end-here` (configurable) will be published, while everything outside the markers is ignored. Markers can be set globally in the plugin settings or per-preset. Use the **Insert content markers** command from the editor context menu to quickly add markers to your note.
+
+
+## 7.0.0
+
+### Major update: Buttons and files in posts
+
+This update adds buttons under posts, previously available only in dedicated bots, and lifts almost every limit on attachments: rich-text posts now take files of any format, and bots take local media. In addition, a post can now be published as a reply to a message:
+
+* **Buttons under posts.** The "Bot", "Bot · Rich" and "Account · Rich" methods now publish buttons under the post: links, text copying, coloured and inactive buttons, and buttons with custom emoji. Buttons are inserted from the editor context menu and look the same in the note and in the preview as they do in Telegram.
+* **Any files in rich-text posts.** The "Account · Rich" and "Bot · Rich" methods now embed PDFs and files of any other format in the message, including .md attachments.
+* **Local attachments in bot posts.** The "Bot · Rich" method now supports local photos, videos, GIFs and audio — previously only web attachments were available.
+* **Files in the preview.** Attached files in the advanced publishing menu are now shown the way Telegram shows them — as blocks with a file icon, name and size.
+* **Reply to a message.** A link to a message can now be pasted into the "Post without a preset" field of the advanced publishing menu — the post will be published as a reply to it.
+
+### Improvements and bug fixes
+
+* The mtcute library was updated to 0.32.6 — connecting to Telegram is now more reliable.
+* Fixed a bug where the advanced publishing menu scrolled horizontally.
+* Unselected publishing methods in presets now have a border.
+* New animations for creating and deleting presets.
+* The preset creation card was redesigned.
+* The "Account + rich text" and "Bot + rich text" methods were renamed to "Account · Rich" and "Bot · Rich".
 
 
 ## 6.3.0
@@ -31,9 +53,7 @@
 
 ## 6.2.2
 
-### Hotfix
-
-* **Forum topics.** A forum topic can now be entered manually as `ID/topic ID` or a topic link — previously such a post went to the General topic.
+* **Hotfix.** A forum topic can now be entered manually as `ID/topic ID` or a topic link — previously such a post went to the General topic.
 
 
 ## 6.2.1
@@ -47,6 +67,7 @@
 * Fixed a bug when a link selected in the preview window squeezed the link icon into the text.
 * Fixed a bug when the settings page scrolled automatically when a preset was created.
 * Fixed the vertical centering of the vanilla Obsidian options.
+
 
 ## 6.2.0
 
@@ -72,6 +93,7 @@
 * The link preview is no longer shown for rich-text methods or for messages with attachments, and the preview placement setting is disabled in those cases.
 * Message cards in the advanced publishing settings now have headers numbering the posts and comments.
 * Pre-written comments are now shown as separate cards in the preview.
+
 
 ## 6.0.0
 
