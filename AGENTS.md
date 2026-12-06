@@ -144,6 +144,11 @@ Upstream repo: `https://github.com/pan4ratte/obsidian-publish-to-telegram`.
 Fork remotes: `origin` (fork), `gitverse` (mirror). Extra command: `npm run release`
 builds a manual-install bundle into `fork-release/vX.Y.Z/` (minified `main.js` + docs).
 
+**For an upstream sync, load the `upstream-sync` skill** (`.dsh/skills/upstream-sync/`): it is the
+step-by-step procedure, with the ready-to-paste marker hunks and their anchors in
+`references/marker-hunks.md`. This section stays the source of truth for the hook table; if the
+two disagree, fix the skill.
+
 **Content markers** — publish only the text between configurable start/end markers
 (defaults `:::post-start-here` / `:::post-end-here`), set globally or per preset:
 
@@ -173,7 +178,7 @@ longer strictly "self-contained" — don't "fix" the import back out.
 - `npm install` may report `esbuild@… (postinstall) blocked because … allowScripts` on this
   machine. The build still works; only if esbuild's binary is actually missing, run
   `npm install-scripts approve esbuild` (or `npm install-scripts ls` to review).
-- `npx tsc --noEmit` reports two *pre-existing* errors in `main.ts` — `settings` (TS2564,
+- `npx tsc --noEmit` reports three *pre-existing* errors in `main.ts` — `settings` (TS2564,
   TS2612) and the `file-menu` handler (TS2769) — the same errors are in `upstream/main`.
   Confirm with `git diff upstream/main -- main.ts` before chasing anything.
 - `npm run release` writes the minified bundle to `fork-release/vX.Y.Z/main.js` (via the fork's
