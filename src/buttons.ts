@@ -5,7 +5,7 @@
 // shows in the editor, in reading view and in the publishing preview.
 
 import { setIcon, setTooltip, type MarkdownPostProcessorContext } from "obsidian";
-import { parseButtonRows, type InlineButton } from "./markdown";
+import { parseButtonAlign, parseButtonRows, type InlineButton } from "./markdown";
 import { renderCustomEmoji } from "./emoji-inline";
 import { CustomEmojiThumbnails } from "./custom-emoji";
 import { t } from "../lang/helpers";
@@ -26,7 +26,7 @@ const requestedEmoji = new Set<string>();
 
 // Only the drawing: the artwork is requested for the whole block at once by the caller, so
 // renderCustomEmoji gets no loader and never asks for it per button.
-function renderButton(rowEl: HTMLElement, button: InlineButton): void {
+export function renderButton(rowEl: HTMLElement, button: InlineButton): void {
     // A link button is a real link, so it can be opened from the note; the rest do nothing here.
     const el = button.url && !button.disabled
         ? rowEl.createEl("a", { cls: "telegram-button", href: button.url, attr: { target: "_blank", rel: "noopener" } })
@@ -53,6 +53,9 @@ function renderButton(rowEl: HTMLElement, button: InlineButton): void {
 export function buttonsCodeBlockProcessor(previews: () => CustomEmojiThumbnails | null) {
     return (source: string, el: HTMLElement, _ctx: MarkdownPostProcessorContext): void => {
         const root = el.createDiv("telegram-buttons");
+        // An aligned block's buttons keep their own width, lined up as the `align:` line says.
+        const align = parseButtonAlign(source);
+        if (align) root.addClass(`mod-align-${align}`);
         const rows = parseButtonRows(source);
         if (rows.length === 0) {
             root.createDiv({ cls: "telegram-buttons-empty", text: t.BUTTONS_EMPTY });
@@ -63,12 +66,16 @@ export function buttonsCodeBlockProcessor(previews: () => CustomEmojiThumbnails 
             for (const button of row) renderButton(rowEl, button);
         }
 
-        // One request for every emoji the block still lacks, and only then is the loader (and
-        // with it the preview store and, if needed, the account connection) touched at all.
-        const missing = [...new Set(rows.flat().map(button => button.emojiId))]
-            .filter((id): id is string => id !== undefined && !CustomEmojiThumbnails.cached(id) && !requestedEmoji.has(id));
-        if (missing.length === 0) return;
-        for (const id of missing) requestedEmoji.add(id);
-        void previews()?.load(missing);
+        requestEmoji(rows.flat(), previews);
     };
+}
+
+// One request for every emoji the buttons still lack, and only then is the loader (and with it
+// the preview store and, if needed, the account connection) touched at all.
+export function requestEmoji(buttons: InlineButton[], previews: () => CustomEmojiThumbnails | null): void {
+    const missing = [...new Set(buttons.map(button => button.emojiId))]
+        .filter((id): id is string => id !== undefined && !CustomEmojiThumbnails.cached(id) && !requestedEmoji.has(id));
+    if (missing.length === 0) return;
+    for (const id of missing) requestedEmoji.add(id);
+    void previews()?.load(missing);
 }

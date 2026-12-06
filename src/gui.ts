@@ -1,17 +1,18 @@
-import { App, Modal, Component, ButtonComponent, ToggleComponent, Menu, Notice, TFile, MarkdownRenderer, PluginSettingTab, Setting, TextComponent, DropdownComponent, setIcon, setTooltip, displayTooltip, addIcon, getIcon, requestUrl, AbstractInputSuggest, Platform, parseLinktext, moment } from "obsidian";
+import { App, Modal, Component, Scope, ButtonComponent, ToggleComponent, Menu, Notice, TFile, MarkdownRenderer, PluginSettingTab, Setting, TextComponent, DropdownComponent, setIcon, setTooltip, displayTooltip, addIcon, getIcon, requestUrl, AbstractInputSuggest, Platform, parseLinktext, moment } from "obsidian";
 import type { SettingDefinitionItem } from "obsidian";
 import type { TelegramClient } from "@mtcute/web";
 import { t, getUserGuideContent, getChangelogContent } from "../lang/helpers";
 import type SendToTelegramPlugin from "../main";
 import * as QRCode from "qrcode";
-import { TelegramChannel, TelegramSecrets, BotToken, PostMethod, ChatTarget, SplitPartOptions, TelegramProxy, ProxyType } from "./types";
+import { TelegramChannel, TelegramSecrets, BotToken, PostMethod, ChatTarget, SplitPartOptions, TelegramProxy, ProxyType, ReplyTarget } from "./types";
 import { createClient, buildClient, getUserDialogs, DialogData, parseLinkComponents, checkProxy, AUTH_API_ID, AUTH_API_HASH } from "./telegram";
 import { parseProxyLink, isValidMtProxySecret, proxyCarriesBots, defaultProxyPort, type ParsedProxy } from "./proxy-link";
 import { proxiesSupported } from "./proxy";
-import { parseSplitPosts, linksMatch, parseChatTargetInput, parseReplyTargetInput, type SplitPost } from "./split";
+import { parseSplitPosts, linksMatch, parseChatTargetInput, parseReplyLink, type SplitPost } from "./split";
 import { stripComments, richKindForExt } from "./markdown";
 import { getBotInfo } from "./telegram-bot";
-import { errMessage, retry, withTimeout, formatFileSize } from "./util";
+import { moveSegmentIndicator, watchSegments, watchStageHeight, PANEL_EXIT_MS } from "./segmented-bar";
+import { errMessage, retry, withTimeout, formatFileSize, isNode } from "./util";
 
 // How long to wait on each network step of revoking a superseded session (connect,
 // then log out) before giving up and completing the login regardless.
@@ -35,10 +36,10 @@ function proxyLabel(proxy: TelegramProxy): string {
     return `${host}:${proxy.port}`;
 }
 
-// How long a leaving auth panel stays on screen fading out. Must match the
-// `telegram-auth-card-out` animation in styles.css. It no longer holds anything up — the panel
-// replacing it is built at once — so it only decides when the spent card is thrown away.
-const AUTH_PANEL_EXIT_MS = 90;
+// How long a leaving auth panel stays on screen fading out (shared with the insert window, see
+// src/segmented-bar.ts). It no longer holds anything up — the panel replacing it is built at
+// once — so it only decides when the spent card is thrown away.
+const AUTH_PANEL_EXIT_MS = PANEL_EXIT_MS;
 
 // Official lucide "link-2-off" path data (24×24, scaled to Obsidian's 100×100 icon
 // viewBox). Registered on demand because Obsidian's bundled lucide set lacks this icon.
@@ -112,9 +113,9 @@ function enableLongPressTooltip(el: HTMLElement): void {
 // at either edge of a row still shows its tooltip in full. The caller removes it.
 function placeTouchTooltip(el: HTMLElement, text: string): HTMLElement {
     const rect = el.getBoundingClientRect();
-    const tooltipEl = document.body.createDiv({ cls: "telegram-touch-tooltip", text });
+    const tooltipEl = el.doc.body.createDiv({ cls: "telegram-touch-tooltip", text });
     const centered = rect.left + rect.width / 2 - tooltipEl.offsetWidth / 2;
-    const left = Math.min(Math.max(centered, 8), window.innerWidth - tooltipEl.offsetWidth - 8);
+    const left = Math.min(Math.max(centered, 8), el.win.innerWidth - tooltipEl.offsetWidth - 8);
     tooltipEl.style.left = `${Math.max(left, 8)}px`;
     tooltipEl.style.top = `${Math.max(rect.top - tooltipEl.offsetHeight - 8, 8)}px`;
     return tooltipEl;
@@ -131,11 +132,11 @@ function enableTapTooltip(el: HTMLElement, text: string): void {
     const close = () => {
         tooltipEl?.remove();
         tooltipEl = null;
-        document.removeEventListener("pointerdown", onPointerDown, true);
+        el.doc.removeEventListener("pointerdown", onPointerDown, true);
     };
     // A tap on the element itself is left to the click below, which closes it.
     const onPointerDown = (evt: PointerEvent) => {
-        if (!(evt.target instanceof Node) || !el.contains(evt.target)) close();
+        if (!isNode(evt.target) || !el.contains(evt.target)) close();
     };
 
     el.addEventListener("click", () => {
@@ -148,7 +149,7 @@ function enableTapTooltip(el: HTMLElement, text: string): void {
             return;
         }
         tooltipEl = placeTouchTooltip(el, text);
-        document.addEventListener("pointerdown", onPointerDown, true);
+        el.doc.addEventListener("pointerdown", onPointerDown, true);
     });
 }
 
@@ -209,16 +210,13 @@ function scrollParentOf(el: HTMLElement): HTMLElement | null {
 
 // Chip text for a chat target. Picked chats carry a resolved title; a manually entered
 // forum topic has none, so show it in the same `<id>/<topicId>` form it was typed in.
-// A reply target (a pasted post link) names the message it replies to as well.
 function chatTargetLabel(target: ChatTarget): string {
-    const chat = target.title ?? (target.topicId ? `${target.id}/${target.topicId}` : target.id);
-    if (target.replyTo === undefined) return chat;
-    return t.ADVANCED_ADHOC_REPLY_CHIP.replace("{id}", String(target.replyTo)).replace("{chat}", chat);
+    return target.title ?? (target.topicId ? `${target.id}/${target.topicId}` : target.id);
 }
 
-// Two chips are the same target when they post to the same chat, topic and reply.
+// Two chips are the same target when they post to the same chat and topic.
 function sameChatTarget(a: ChatTarget, b: ChatTarget): boolean {
-    return a.id === b.id && a.topicId === b.topicId && a.replyTo === b.replyTo;
+    return a.id === b.id && a.topicId === b.topicId;
 }
 
 // ─── Channel resolution helpers ───────────────────────────────────────────────
@@ -249,33 +247,6 @@ async function fetchEntityInfo(link: string, secrets?: TelegramSecrets): Promise
         return null;
     } finally {
         await client.destroy();
-    }
-}
-
-// Looks up a pasted reply target for its chip: the chat title, with the topic name for a reply
-// inside a topic. For a `t.me/<chat>/<n>` link (`maybeTopic`) it also checks whether <n> is a
-// forum topic rather than a message, since Telegram's "Copy link" on a topic gives the same
-// form. Null when this account can't read the chat.
-async function fetchReplyTargetInfo(target: ChatTarget, maybeTopic: boolean, secrets: TelegramSecrets): Promise<{ title: string; isTopic: boolean } | null> {
-    const entity: string | number = /^-?\d+$/.test(target.id) ? parseInt(target.id) : target.id;
-    const client = await createClient(secrets.telegramSession, secrets.telegramApiId, secrets.telegramApiHash).catch(() => null);
-    if (!client) return null;
-    try {
-        const chat = await client.getPeer(entity);
-        const title = chat.displayName || (chat.username ? `@${chat.username}` : target.id);
-        const topicId = target.topicId ?? (maybeTopic ? target.replyTo : undefined);
-        if (!("isForum" in chat && chat.isForum) || topicId === undefined) return { title, isTopic: false };
-        try {
-            const [topic] = await client.getForumTopicsById(entity, topicId);
-            if (topic?.id === topicId && topic.title) {
-                return { title: `${title}: ${topic.title}`, isTopic: target.topicId === undefined };
-            }
-        } catch { /* not a topic, or its name is unavailable */ }
-        return { title, isTopic: false };
-    } catch {
-        return null;
-    } finally {
-        await client.destroy().catch(() => {});
     }
 }
 
@@ -373,12 +344,17 @@ interface CardRow {
     // Repaints the previewed text for the chosen method — currently the heading downgrade a
     // classic method applies. Late-bound, like the other preview updaters.
     updateTextStyle: () => void;
-    // Set while every chosen method is the classic "account" one: it can't send buttons (bots
-    // attach them as reply_markup, "account-rich" as button blocks), so its preview hides them.
+    // Set while every chosen method is the classic "account" one: it can't send buttons (the
+    // classic bot attaches them as reply_markup, the rich methods as button blocks inside the
+    // message), so its preview hides them.
     buttonsBlocked: boolean;
     updateButtons: () => void;
     onlineOn: boolean;
     scheduleValue: string;
+    // Post cards: the message this post goes out as a reply to, and the link it was pasted as
+    // in the reply field. A comment is a reply to its post already, so it has none.
+    reply: ReplyTarget | null;
+    replyLink: string;
     // Method-conflict flags + visual re-appliers. A blocked control LOOKS reset (no active
     // state, empty date) so the user isn't misled, but the underlying state survives and
     // reappears when a supported method is picked again. `ignoreBlocked` is the same idea for
@@ -542,6 +518,110 @@ class ConfirmationModal extends Modal {
     }
 
     onClose() { this.contentEl.empty(); }
+}
+
+// ─── Reply link field ─────────────────────────────────────────────────────────
+
+// Closes the reply field that's open, if any — only one floats at a time.
+let closeOpenReplyField: (() => void) | null = null;
+
+// The field that floats under a post card's reply button, for the link to the message the post
+// replies to. The message can be in any chat; the post still goes to the targets chosen above.
+// Enter or the done button saves, and so does a click elsewhere (an invalid link is then
+// dropped); Escape cancels.
+// Saving an empty field removes the reply. It sits above the modal and follows the button as
+// the modal scrolls. Escape goes through a keymap scope of its own, so it closes the field and
+// not the modal under it.
+function openReplyField(app: App, anchorEl: HTMLElement, value: string, onSave: (link: string, target: ReplyTarget | null) => void): void {
+    closeOpenReplyField?.();
+
+    const panelEl = activeDocument.body.createDiv("telegram-reply-field");
+    const rowEl = panelEl.createDiv("telegram-reply-row");
+    const inputEl = rowEl.createEl("input", { cls: "telegram-reply-input", attr: { type: "text" } });
+    inputEl.placeholder = t.ADVANCED_REPLY_PLACEHOLDER;
+    inputEl.enterKeyHint = "done";
+    inputEl.value = value;
+    const doneBtn = rowEl.createEl("button", { cls: "telegram-reply-done mod-cta", attr: { type: "button" } });
+    setIcon(doneBtn, "check");
+    setTooltip(doneBtn, t.ADVANCED_REPLY_DONE);
+    // Shown only for a link that isn't one to a message.
+    const errorEl = panelEl.createDiv({ cls: "telegram-reply-error", text: t.ADVANCED_REPLY_INVALID });
+    inputEl.addEventListener("input", () => errorEl.removeClass("is-visible"));
+
+    const scope = new Scope();
+    const detach: Array<() => void> = [];
+    const close = () => {
+        if (closeOpenReplyField !== close) return;
+        closeOpenReplyField = null;
+        app.keymap.popScope(scope);
+        for (const off of detach) off();
+        panelEl.remove();
+    };
+    closeOpenReplyField = close;
+
+    // Saves what's in the field. An invalid link keeps the field open with the error, unless
+    // the field is closing anyway.
+    const save = (closing: boolean) => {
+        const link = inputEl.value.trim();
+        const target = link ? parseReplyLink(link) : null;
+        if (link && !target) {
+            if (closing) { close(); return; }
+            errorEl.addClass("is-visible");
+            position();
+            return;
+        }
+        close();
+        if (link !== value) onSave(target ? link : "", target);
+    };
+
+    scope.register([], "Escape", () => { close(); return false; });
+    app.keymap.pushScope(scope);
+    inputEl.addEventListener("keydown", (e: KeyboardEvent) => {
+        if (e.key !== "Enter" || e.isComposing) return;
+        e.preventDefault();
+        save(false);
+    });
+    doneBtn.addEventListener("click", () => save(false));
+
+    // Centred under the button, but kept inside the modal it belongs to (the window, outside one).
+    const boundsEl = anchorEl.closest(".modal");
+    const position = () => {
+        if (!anchorEl.isConnected) { close(); return; }
+        const rect = anchorEl.getBoundingClientRect();
+        const margin = 8;
+        const bounds = boundsEl?.getBoundingClientRect()
+            ?? { left: 0, right: activeWindow.innerWidth };
+        panelEl.setCssStyles({ maxWidth: `${bounds.right - bounds.left - 2 * margin}px` });
+        const width = panelEl.offsetWidth;
+        const centred = rect.left + rect.width / 2 - width / 2;
+        const left = Math.max(bounds.left + margin, Math.min(centred, bounds.right - width - margin));
+        panelEl.setCssStyles({ top: `${rect.bottom + 6}px`, left: `${left}px` });
+    };
+    const insidePanel = (target: EventTarget | null) => isNode(target) && panelEl.contains(target);
+    const onPointerDown = (e: PointerEvent) => {
+        if (insidePanel(e.target)) return;
+        // Pressing the button again closes the field: the click that follows would only open
+        // it anew, so that one click is swallowed.
+        if (isNode(e.target) && anchorEl.contains(e.target)) {
+            const swallow = (ev: MouseEvent) => { ev.stopImmediatePropagation(); };
+            anchorEl.addEventListener("click", swallow, { capture: true, once: true });
+            window.setTimeout(() => anchorEl.removeEventListener("click", swallow, { capture: true }), 1000);
+        }
+        save(true);
+    };
+    const onScroll = (e: Event) => { if (!insidePanel(e.target)) position(); };
+    activeDocument.addEventListener("pointerdown", onPointerDown, true);
+    activeDocument.addEventListener("scroll", onScroll, true);
+    activeWindow.addEventListener("resize", position);
+    detach.push(
+        () => activeDocument.removeEventListener("pointerdown", onPointerDown, true),
+        () => activeDocument.removeEventListener("scroll", onScroll, true),
+        () => activeWindow.removeEventListener("resize", position),
+    );
+
+    position();
+    inputEl.focus();
+    inputEl.select();
 }
 
 
@@ -919,11 +999,6 @@ export class MultiPresetModal extends Modal {
 
         for (const target of this.adhocTargets) {
             const chip = fieldEl.createSpan({ cls: "telegram-chat-chip" });
-            // A pasted post link: the post goes out as a reply to that message.
-            if (target.replyTo !== undefined) {
-                setIcon(chip.createSpan({ cls: "telegram-chat-chip-icon" }), "reply");
-                setTooltip(chip, t.ADVANCED_ADHOC_REPLY_TOOLTIP);
-            }
             chip.createSpan({ text: chatTargetLabel(target), cls: "telegram-chat-chip-text" });
             const removeBtn = chip.createEl("button", { cls: "telegram-chat-chip-remove" });
             setIcon(removeBtn, "x");
@@ -980,8 +1055,7 @@ export class MultiPresetModal extends Modal {
                     suggest = new ChatSuggest(
                         this.app, input,
                         () => this.dialogsFor(accountId).fetch,
-                        // A reply chip doesn't use up its chat: the chat can still be picked as a target of its own.
-                        () => this.adhocTargets.filter(x => x.replyTo === undefined),
+                        () => this.adhocTargets,
                     );
                     this.adhocActiveSuggest = suggest;
                     suggest.onPick = async (dialog: DialogData) => {
@@ -1000,23 +1074,22 @@ export class MultiPresetModal extends Modal {
         // Keyboard-only path: tabbing in and typing arms the picker too.
         input.addEventListener("input", () => { if (!suggest) this.adhocActivatePicker?.(); });
 
-        // Manual entry: Enter adds an @username/ID chip, or a reply chip for a pasted post link.
-        // Registered after the suggest's own keydown so it fires second (if the suggest picked
-        // an item, input.value is empty).
+        // Adds the typed value as an @username/ID (or topic) chip.
+        const addManualTarget = (value: string) => {
+            const target: ChatTarget = parseChatTargetInput(value);
+            if (!this.adhocTargets.some(x => sameChatTarget(x, target))) this.adhocTargets.push(target);
+            this.renderAdhocPickerField();
+            this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search")?.focus();
+        };
+
+        // Manual entry: Enter adds the typed value. Registered after the suggest's own keydown
+        // so it fires second (if the suggest picked an item, input.value is empty).
+        input.enterKeyHint = "done";
         input.addEventListener("keydown", (e: KeyboardEvent) => {
             if (e.key !== "Enter") return;
             if (!input.value.trim()) return;
             e.preventDefault();
-            const reply = parseReplyTargetInput(input.value);
-            const target: ChatTarget = reply
-                ? { id: reply.id, topicId: reply.topicId, replyTo: reply.replyTo }
-                : parseChatTargetInput(input.value);
-            if (!this.adhocTargets.some(x => sameChatTarget(x, target))) {
-                this.adhocTargets.push(target);
-                if (reply) void this.resolveAdhocReplyTarget(target, reply.maybeTopic);
-            }
-            this.renderAdhocPickerField();
-            this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search")?.focus();
+            addManualTarget(input.value);
         });
 
         // Backspace in the empty input removes the last chip; held-down repeats are ignored.
@@ -1028,46 +1101,6 @@ export class MultiPresetModal extends Modal {
             this.renderAdhocPickerField();
             this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search")?.focus();
         });
-    }
-
-    // Names a reply chip's chat (it starts out showing the bare id from the link) through the
-    // first account that can read the chat, the chosen author's first. A `t.me/<chat>/<n>` link
-    // that turns out to point at a forum topic becomes a plain topic target. Without an
-    // account that can read the chat, the chip keeps the id.
-    private async resolveAdhocReplyTarget(target: ChatTarget, maybeTopic: boolean): Promise<void> {
-        const authorId = this.adhocAuthor?.type === "account" ? this.adhocAuthor.id : undefined;
-        const accountIds = this.plugin.settings.accounts.map(account => account.id)
-            .sort((a, b) => Number(b === authorId) - Number(a === authorId));
-        for (const accountId of accountIds) {
-            const secrets = this.plugin.getAccountSecrets(accountId);
-            if (!secrets.telegramSession) continue;
-            const info = await fetchReplyTargetInfo(target, maybeTopic, secrets);
-            if (!info) continue;
-            // The chip may have been removed while the lookup ran.
-            if (!this.adhocTargets.includes(target)) return;
-            target.title = info.title;
-            if (info.isTopic) {
-                target.topicId = target.replyTo;
-                delete target.replyTo;
-                // Now a topic target, it may duplicate a chip that's already there.
-                this.adhocTargets = this.adhocTargets.filter(x => x === target || !sameChatTarget(x, target));
-            }
-            this.rerenderAdhocPickerKeepingInput();
-            return;
-        }
-    }
-
-    // Rebuilds the ad-hoc field after a background update without losing what the user is
-    // typing in it.
-    private rerenderAdhocPickerKeepingInput(): void {
-        const oldInput = this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search");
-        const value = oldInput?.value ?? "";
-        const focused = oldInput?.isActiveElement() ?? false;
-        this.renderAdhocPickerField();
-        const input = this.adhocPickerFieldEl?.querySelector<HTMLInputElement>(".telegram-chat-search");
-        if (!input) return;
-        input.value = value;
-        if (focused) input.focus();
     }
 
     // Returns (creating + caching on first use) the dialog-fetch state for an account, so the
@@ -1407,6 +1440,8 @@ export class MultiPresetModal extends Modal {
             updateButtons: () => {},
             onlineOn: false,
             scheduleValue: "",
+            reply: null,
+            replyLink: "",
             richBlocked: false,
             schedBlocked: false,
             editBlocked: false,
@@ -1562,6 +1597,39 @@ export class MultiPresetModal extends Modal {
             this.shareSetting(row, "online");
         });
 
+        // Reply: the post goes out as a reply to a message, picked by pasting its link into a
+        // field that floats under the button. The message can be in the chat the post goes to or in any other — the targets
+        // are still the preset's or the one-time field's. A comment is a reply to its post
+        // already, and an edit can't change what a message replies to, so both block it.
+        const replyBtn = controlsEl.createEl("button", { cls: "telegram-split-circle-btn", attr: { type: "button" } });
+        enableLongPressTooltip(replyBtn);
+        setIcon(replyBtn, getIcon("message-circle-reply") ? "message-circle-reply" : "reply");
+        const applyReply = () => {
+            const on = row.reply !== null && isPost && !row.editBlocked && !row.ignoreBlocked;
+            replyBtn.toggleClass("is-active", on);
+            replyBtn.toggleClass("is-disabled", !isPost || row.editBlocked || row.ignoreBlocked);
+            setTooltip(replyBtn, on && row.reply
+                ? t.ADVANCED_CARD_REPLY_TO_TOOLTIP
+                    .replace("{id}", String(row.reply.messageId))
+                    .replace("{chat}", this.resolvedInfoFor(row.replyLink)?.title ?? row.reply.chatId)
+                : t.ADVANCED_CARD_REPLY_TOOLTIP);
+        };
+        applyReply();
+        replyBtn.addEventListener("click", () => {
+            openReplyField(this.app, replyBtn, row.replyLink, (link, target) => {
+                row.replyLink = link;
+                row.reply = target;
+                applyReply();
+                // Name the chat in the tooltip once an account can read it.
+                if (link && !this.resolvedInfoFor(link) && this.plugin.settings.accounts.length > 0) {
+                    void fetchEntityInfoAnyAccount(link, this.plugin).then(info => {
+                        if (info) this.resolvedLinks.set(link, info);
+                        applyReply();
+                    });
+                }
+            });
+        });
+
         // Link-preview placement has nothing to place on a message that carries attachments,
         // whatever the method: Telegram renders the media instead.
         row.applyRichState = () => {
@@ -1594,6 +1662,7 @@ export class MultiPresetModal extends Modal {
         row.applyModeState = () => {
             silentBtn.toggleClass("is-disabled", row.editBlocked || row.ignoreBlocked);
             applySilent();
+            applyReply();
             // Re-applies the attachment / preview-mode buttons too — their disabled state
             // mixes in editBlocked and ignoreBlocked, which may have just changed.
             row.applyRichState();
@@ -1625,17 +1694,24 @@ export class MultiPresetModal extends Modal {
         // left reading exactly as the note does — as is a preview with no method chosen yet,
         // where there's nothing to predict.
         const mediaEl = previewContentEl.createDiv("telegram-split-media is-hidden");
-        // Telegram draws a post's buttons under the whole message, so each rendered `tg-buttons`
-        // block (src/buttons.ts) is lifted out of wherever the note has it into this row, which
-        // always closes the previewed content — inside it, so the collapsed clamp hides the
-        // buttons along with the rest. A comment's buttons aren't sent at all and are dropped
-        // from its preview.
+        // Where a post's buttons go depends on the method. A Rich Message has them where the
+        // note writes each `tg-buttons` block (src/buttons.ts), so the preview leaves them there
+        // — as it does with no method chosen yet. The classic "Bot" method sends them as a
+        // keyboard under the whole message, so the blocks are lifted into this row, which always
+        // closes the previewed content — inside it, so the collapsed clamp hides the buttons
+        // along with the rest. Each block leaves an anchor in its place to go back to. A
+        // comment's buttons aren't sent at all and are dropped from its preview.
         const buttonsEl = createDiv("telegram-split-buttons");
+        const buttonBlocks: Array<{ el: HTMLElement; anchor: Comment }> = [];
+        const isButtonLink = (el: Element): boolean => el.closest(".block-language-tg-buttons") !== null;
         const collectButtons = () => {
             previewContentEl.querySelectorAll<HTMLElement>(".block-language-tg-buttons").forEach(block => {
-                if (isPost) buttonsEl.appendChild(block);
-                else block.remove();
+                if (!isPost) { block.remove(); return; }
+                const anchor = activeDocument.createComment("tg-buttons");
+                block.before(anchor);
+                buttonBlocks.push({ el: block, anchor });
             });
+            row.updateButtons();
         };
         // Whatever goes at the end of the message (the attachments, the link preview) goes in
         // just before the buttons while they're shown.
@@ -1673,19 +1749,32 @@ export class MultiPresetModal extends Modal {
             expandBtn.toggle(clipped);
             previewEl.toggleClass("no-expand", !clipped);
         };
-        // Shown while a bot method is among those chosen, or none is chosen yet. A skipped post
-        // keeps them, like the rest of its preview. Hidden, the row leaves the content
-        // altogether: as its last child it would otherwise take the spacing reset the real last
-        // block needs.
+        // Hidden while the classic "account" method is all that's chosen; under the post for the
+        // classic "Bot" method; in place otherwise. A skipped post keeps them, like the rest of
+        // its preview. The row under the post leaves the content altogether when it's empty: as
+        // its last child it would otherwise take the spacing reset the real last block needs.
         // Runs on every repaint of the card's settings, so the clamp is only measured again when
-        // the row actually came or went.
+        // something actually moved.
         row.updateButtons = () => {
-            const show = buttonsEl.hasChildNodes() && !row.buttonsBlocked;
+            const underPost = row.classicMethod && !row.buttonsBlocked;
+            let moved = false;
+            for (const { el, anchor } of buttonBlocks) {
+                if (row.buttonsBlocked) {
+                    if (el.isConnected) { el.remove(); moved = true; }
+                } else if (underPost) {
+                    // Re-appended in note order, so the row keeps the blocks as written.
+                    if (el.parentElement !== buttonsEl) moved = true;
+                    buttonsEl.appendChild(el);
+                } else if (el.previousSibling !== anchor) {
+                    anchor.after(el);
+                    moved = true;
+                }
+            }
+            const show = underPost && buttonBlocks.length > 0;
             const shown = buttonsEl.parentElement === previewContentEl;
-            if (show && previewContentEl.lastChild !== buttonsEl) previewContentEl.appendChild(buttonsEl);
-            else if (!show && shown) buttonsEl.remove();
-            else return;
-            window.requestAnimationFrame(refreshExpand);
+            if (show && previewContentEl.lastChild !== buttonsEl) { previewContentEl.appendChild(buttonsEl); moved = true; }
+            else if (!show && shown) { buttonsEl.remove(); moved = true; }
+            if (moved) window.requestAnimationFrame(refreshExpand);
         };
         // Telegram shows a document — any file that isn't a photo, video or audio — as a row: a
         // round icon, the file name and its size. Obsidian renders those embeds as a PDF viewer,
@@ -1718,7 +1807,7 @@ export class MultiPresetModal extends Modal {
             previewContentEl.querySelectorAll<HTMLElement>(".internal-embed, .telegram-file, img, video, audio").forEach(el => {
                 if (linkCardEl.contains(el) || mediaEl.contains(el)) return;
                 if (el.parentElement?.closest(".internal-embed")) return;
-                const anchor = document.createComment("tg-media");
+                const anchor = el.doc.createComment("tg-media");
                 el.before(anchor);
                 mediaNodes.push({ el, anchor });
             });
@@ -1834,7 +1923,7 @@ export class MultiPresetModal extends Modal {
             // text — so with no explicit selection the card falls back to that link.
             const autoUrl = (): string | null => {
                 for (const a of Array.from(previewContentEl.querySelectorAll("a"))) {
-                    if (buttonsEl.contains(a)) continue;
+                    if (isButtonLink(a)) continue;
                     const href = a.getAttribute("href") ?? "";
                     if (/^https?:\/\//i.test(href)) return href;
                 }
@@ -1914,7 +2003,7 @@ export class MultiPresetModal extends Modal {
         previewContentEl.addEventListener("click", (e: MouseEvent) => {
             const anchor = (e.target as HTMLElement).closest("a");
             // A button's link isn't part of the text, so it's never a link-preview source.
-            if (!anchor || buttonsEl.contains(anchor) || !/^https?:\/\//i.test(anchor.getAttribute("href") ?? "")) return;
+            if (!anchor || isButtonLink(anchor) || !/^https?:\/\//i.test(anchor.getAttribute("href") ?? "")) return;
             if (e.ctrlKey || e.metaKey) return;
             // Nothing to choose on a message that carries attachments: it renders those and no
             // web preview, and unlike a method restriction that can't change while the modal is
@@ -1940,7 +2029,7 @@ export class MultiPresetModal extends Modal {
                 collectButtons();
                 // Explain the click behaviour on every selectable web link.
                 previewContentEl.querySelectorAll<HTMLAnchorElement>("a").forEach(a => {
-                    if (buttonsEl.contains(a)) return;
+                    if (isButtonLink(a)) return;
                     if (/^https?:\/\//i.test(a.getAttribute("href") ?? "")) setTooltip(a, t.ADVANCED_CARD_LINK_TOOLTIP);
                 });
                 // Now that the embeds and links exist, whether this message carries media is
@@ -2027,6 +2116,7 @@ export class MultiPresetModal extends Modal {
             linkPreviewUrl: !row.richBlocked && !row.hasMedia ? row.linkPreviewUrl ?? undefined : undefined,
             linkPreviewAboveText: !row.richBlocked && !row.hasMedia && row.previewMode === "top",
             linkPreviewDisabled: !row.richBlocked && !row.hasMedia && row.previewMode === "off",
+            replyTo: row.reply ?? undefined,
             // A comment carries only what a reply can: everything the post does except a
             // scheduled date, which it has no use for — it goes out with the post it replies to.
             comments: row.comments.map(comment => ({
@@ -2291,6 +2381,7 @@ export class MultiPresetModal extends Modal {
     }
 
     onClose() {
+        closeOpenReplyField?.();
         this.splitRenderComponent.unload();
         this.contentEl.empty();
     }
@@ -2510,7 +2601,7 @@ export class TelegramSettingTab extends PluginSettingTab {
                 name: t.SETTING_HEADER,
                 desc: t.SETTING_DESCRIPTION,
                 aliases: [
-                    t.SECTION_GENERAL, t.SECTION_PRESETS, t.SETTING_PRESETS_INTRO_TITLE,
+                    t.SECTION_PRESETS, t.SETTING_PRESETS_INTRO_TITLE,
                     t.SETTING_SAVE_POST_LINKS_NAME, t.SETTING_MD_EMBEDS_AS_COMMENTS_NAME,
                     t.SETTING_ALWAYS_SILENT_NAME,
                     t.SETTING_CREATE_PRESET_BTN, t.USER_GUIDE_TITLE,
@@ -2736,42 +2827,13 @@ export class TelegramSettingTab extends PluginSettingTab {
             this.renderChangelogNotice(containerEl, currentVersion);
         }
 
-
-      // ── General ──
-      new Setting(containerEl).setHeading().setName(t.SECTION_GENERAL);
-
         const accounts = this.plugin.settings.accounts;
         const authStatusEl = containerEl.createDiv({ cls: "telegram-auth-status" });
         const authActionsEl = authStatusEl.createDiv({ cls: "telegram-auth-actions" });
 
-        // The accent underline is one line for the whole bar, not a border per segment, so that
-        // picking another tab slides it across rather than swapping one line for another. It is
-        // positioned against the bar (the only positioned ancestor, so the segments' offsets are
-        // already in its coordinates) and sits on the 2px strip every segment reserves.
+        // One accent underline for the whole bar, sliding between segments (src/segmented-bar.ts).
         const indicatorEl = authStatusEl.createDiv({ cls: "telegram-auth-indicator" });
-        const moveIndicator = (btn: HTMLElement | null, instant = false) => {
-            // Appearing is not travelling. A line that isn't on screen yet has no position worth
-            // animating from — it would fly in from wherever it was last left, or from the bar's
-            // top-left corner on the first open — so it is placed outright and only fades in.
-            // Sliding is for a move between two lit tabs.
-            const jump = instant || !indicatorEl.hasClass("is-visible");
-            if (jump) indicatorEl.addClass("is-instant");
-            // With no tab lit the line just fades where it stands — it has nowhere to go, and
-            // sliding it to a corner on the way out would only draw the eye.
-            if (btn) {
-                indicatorEl.style.left = `${btn.offsetLeft}px`;
-                indicatorEl.style.top = `${btn.offsetTop + btn.offsetHeight - 2}px`;
-                indicatorEl.style.width = `${btn.offsetWidth}px`;
-            }
-            indicatorEl.toggleClass("is-visible", btn !== null);
-            if (jump) {
-                // Commit the placement while transitions are still off. Without this read the
-                // browser never computes the intermediate style: it coalesces the move and the
-                // re-enabling into one change and animates the jump after all.
-                indicatorEl.getBoundingClientRect();
-                indicatorEl.removeClass("is-instant");
-            }
-        };
+        const moveIndicator = (btn: HTMLElement | null) => moveSegmentIndicator(indicatorEl, btn);
         const activeTabEl = () => authActionsEl.querySelector<HTMLElement>(".telegram-link-button.is-active");
 
         // Containers rendered just below the bar; revealed on demand by the buttons. They sit
@@ -2919,42 +2981,10 @@ export class TelegramSettingTab extends PluginSettingTab {
         // token delete or account logout triggered from inside the card).
         if (this.credentialsCardOpen) openCredentials();
 
-        // Segments sharing a row all start from the width the widest label needs, so they come
-        // out equal; a bar too narrow for that many wraps instead (see styles.css). A Range over
-        // a segment's contents spans its icon and label at their natural size, whatever width
-        // the segment itself has been given. A bar that isn't laid out yet measures nothing, and
-        // is left to size its segments by their own labels until it is.
+        // Equal segments, and the underline kept under the lit one as the bar is laid out,
+        // resized or rewrapped — including while the tab is hidden and has no width at all.
         const segments = [loginBtn, addTokenBtn, proxyBtn, credsBtn].map(btn => btn.buttonEl);
-        const equalizeSegments = () => {
-            let widest = 0;
-            for (const segment of segments) {
-                const range = segment.doc.createRange();
-                range.selectNodeContents(segment);
-                const style = segment.win.getComputedStyle(segment);
-                const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-                widest = Math.max(widest, range.getBoundingClientRect().width + padding);
-            }
-            if (widest === 0) return;
-            const width = `${Math.ceil(widest)}px`;
-            if (authActionsEl.style.getPropertyValue("--telegram-segment-width") !== width) {
-                authActionsEl.setCssProps({ "--telegram-segment-width": width });
-            }
-        };
-
-        // The bar has no measurable width until it is laid out — and none at all while the tab
-        // is hidden — so the first observation is what places the line; later ones follow the
-        // segments when the pane is resized, the bar rewraps or a label changes width. The
-        // segments are watched alongside the bar because they can resize without it doing so.
-        // None of these are tab changes, so the line is placed outright rather than sliding.
-        // The segments are re-measured on the next frame rather than here: resizing them inside
-        // the observer's own callback would have it report a loop.
-        this.authIndicatorObserver = new ResizeObserver(() => {
-            moveIndicator(activeTabEl(), true);
-            window.requestAnimationFrame(equalizeSegments);
-        });
-        for (const el of [authStatusEl, loginBtn.buttonEl, addTokenBtn.buttonEl, credsBtn.buttonEl, proxyBtn.buttonEl]) {
-            this.authIndicatorObserver.observe(el);
-        }
+        this.authIndicatorObserver = watchSegments(authStatusEl, authActionsEl, segments, indicatorEl, activeTabEl);
 
         this.watchAuthStage(stageEl, stageInnerEl);
 
@@ -3002,7 +3032,7 @@ export class TelegramSettingTab extends PluginSettingTab {
         }
 
         // ── Presets ──
-        new Setting(containerEl).setHeading().setName(t.SECTION_PRESETS);
+        new Setting(containerEl).setHeading().setName(t.SECTION_PRESETS).setClass("telegram-presets-heading");
 
         // The preset creation card: a title and a pointer to the guide, the four publishing
         // methods side by side to choose from, the create button, and the links a new preset
@@ -3587,7 +3617,7 @@ export class TelegramSettingTab extends PluginSettingTab {
         };
 
         form.addEventListener("keydown", (e: KeyboardEvent) => {
-            if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); }
+            if (e.key === "Enter" && isNode(e.target) && e.target.instanceOf(HTMLInputElement)) { e.preventDefault(); void save(); }
         });
         submitEl.textContent = t.PROXY_SAVE_BTN;
         submitEl.addClass("telegram-proxy-save-submit");
@@ -3880,17 +3910,7 @@ export class TelegramSettingTab extends PluginSettingTab {
     // every change, and that pause is exactly what the animation is trying not to look like.
     private watchAuthStage(stageEl: HTMLElement, innerEl: HTMLElement): void {
         this.authStageObserver?.disconnect();
-        // The stage's height covers its padding as well as its contents (border-box), and that
-        // padding is fixed by the stylesheet — read once rather than measured per change.
-        const padding = parseFloat(getComputedStyle(stageEl).paddingTop) || 0;
-        this.authStageObserver = new ResizeObserver(entries => {
-            const box = entries[entries.length - 1].borderBoxSize?.[0];
-            const content = box ? box.blockSize : innerEl.offsetHeight;
-            // The first pin is the state the tab renders in: the height it names is the height
-            // the stage already has, so it settles there without animating.
-            stageEl.style.height = `${content + padding}px`;
-        });
-        this.authStageObserver.observe(innerEl);
+        this.authStageObserver = watchStageHeight(stageEl, innerEl);
     }
 
     private buildAuthCard(

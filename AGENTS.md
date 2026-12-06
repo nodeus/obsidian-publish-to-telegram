@@ -178,7 +178,7 @@ longer strictly "self-contained" — don't "fix" the import back out.
   Confirm with `git diff upstream/main -- main.ts` before chasing anything.
 - `npm run release` writes the minified bundle to `fork-release/vX.Y.Z/main.js` (via the fork's
   `--outdir` patch) and copies the docs next to it; the live `main.js` at the repo root is not
-  touched. The fork's release tags are lightweight and named without a `v` prefix (`7.0.1`).
+  touched. The fork's release tags are lightweight and named without a `v` prefix (`7.1.2`).
 - Release flow: build the feature branch, `git merge --no-ff` into `main`, tag, then push the
   branch and the tag to both `origin` and `gitverse`.
 
@@ -186,8 +186,9 @@ longer strictly "self-contained" — don't "fix" the import back out.
 
 - Upstream history diverges from the fork at `9a1f4e7`, so upstream commits are *not*
   ancestors of `main` and a plain `git merge upstream/main` is conflict-heavy. The working
-  approach (used for 6.3.0 and 7.0.0) is: branch, `git checkout upstream/main -- .` to adopt
-  the upstream tree, then re-apply the fork hunks above by hand.
+  approach (used for 6.3.0, 7.0.0 and 7.1.1) is: branch, `git checkout upstream/main -- .` to
+  adopt the upstream tree, then re-apply the fork hunks above by hand. `AGENTS.md` itself is
+  upstream's file too, so that checkout reverts it — restore this section with it.
 - Upstream keeps *unreleased* `## x.y.z` sections at the top of `CHANGELOG.md`/`CHANGELOG_RU.md`
   ahead of the actual release. Check them before picking the fork bump number, or the fork
   version will collide with upstream's next release.
@@ -200,8 +201,8 @@ longer strictly "self-contained" — don't "fix" the import back out.
   otherwise `npm run release` would overwrite the live `main.js` instead of writing to
   `fork-release/vX.Y.Z/`.
 - Docs mirroring: the fork adds the marker section as a top-level `### 7.` in both `README`s
-  and as `### 3.2` in both `USER_GUIDE`s; upstream sections below shift by one (e.g. Buttons
-  becomes `3.5` in the guide).
+  (as a Features entry only) and as `### 3.2` in both `USER_GUIDE`s; upstream sections below
+  shift by one (e.g. Buttons becomes `3.5` in the guide).
 - `npm run lint` also lints the fork's untracked dirs (`.opencode/`, `fork-release/`, `docs/`),
   so it is noisy by design. For a clean signal lint tracked sources directly:
   `npx eslint main.ts src/ lang/` and `npx stylelint "styles.css"`.

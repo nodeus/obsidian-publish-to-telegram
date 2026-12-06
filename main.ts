@@ -1,4 +1,4 @@
-import { Plugin, Notice, TFile, TFolder, Menu, Editor } from "obsidian";
+import { Plugin, Notice, TFile, TFolder, Menu, Editor, type MarkdownView, type MarkdownFileInfo } from "obsidian";
 import { t, getUserGuideContent, getChangelogContent } from "./lang/helpers";
 import { TelegramChannel, TelegramSettings, TelegramSecrets, TelegramAccount, TelegramProxy, PostMethod, DEFAULT_SETTINGS, PendingScheduledLink, SplitPartOptions } from "./src/types";
 import { sendNoteToTelegram, editNoteCommentsOnly, checkIsForum, createClient, resolveScheduledLinks, parseLinkComponents, isValidAccountSession } from "./src/telegram";
@@ -7,36 +7,41 @@ import { CustomEmojiThumbnails, PreviewStore, loadCustomEmojiSets, CUSTOM_EMOJI_
 import { hasCustomEmoji } from "./src/markdown";
 import { customEmojiEditorExtension, customEmojiPostProcessor, refreshInlineEmoji } from "./src/emoji-inline";
 import { buttonsCodeBlockProcessor } from "./src/buttons";
+import { InsertModal, type InsertPreset } from "./src/insert-modal";
 import { sendNoteViaBotApi, editNoteCommentsViaBotApi } from "./src/telegram-bot";
 import { writeLinksIntoMarkers } from "./src/split";
 import { setProxies, type ProxyConfig } from "./src/proxy";
 import { ChangelogModal, FormattingHelpModal, MultiPresetModal, TelegramSettingTab } from "./src/gui";
 import { errMessage } from "./src/util";
 
-// Rich-text formatting snippets offered in the editor context menu. Each entry wraps the
-// current selection (or, with nothing selected, a placeholder that gets selected after
-// insertion) as `before` + selection + `after`. These mirror the rich-text tags documented
-// in the README's "Rich-text formatting" section.
 // Dedicated section id grouping the plugin's editor-menu items together, separated by a divider.
 const MENU_SECTION = "publish-to-telegram";
 
-interface FormattingOption { title: string; icon: string; before: string; inner: string; after: string; }
+// Rich-text formatting offered in the editor context menu. A snippet wraps the current
+// selection (or, with nothing selected, a placeholder that gets selected after insertion) as
+// `before` + selection + `after`; an element with something to set up opens the insert window
+// (src/insert-modal.ts) on its tab instead. These mirror the rich-text tags documented in the
+// README's "Rich-text formatting" section.
+type FormattingOption = { title: string; icon: string } & (
+    | { before: string; inner: string; after: string; insert?: undefined }
+    | { insert: InsertPreset }
+);
 
 const richFormattingOptions = (): FormattingOption[] => [
     { title: t.MENU_FMT_ACCORDION, icon: "chevrons-down-up", before: "<details>\n<summary>Title</summary>\n\n", inner: "Content", after: "\n</details>\n" },
     { title: t.MENU_FMT_CENTERED_QUOTE, icon: "quote", before: "<aside>", inner: "Quote", after: "</aside>" },
     { title: t.MENU_FMT_CENTERED_QUOTE_AUTHOR, icon: "users", before: "<aside>", inner: "Quote", after: "<cite>Author</cite></aside>" },
     { title: t.MENU_FMT_EMAIL_LINK, icon: "send", before: '<a href="mailto:email@example.com">', inner: "Text", after: "</a>" },
-    { title: t.MENU_FMT_REFERENCE_LINK, icon: "link", before: '<a href="#reference-name">', inner: "Text", after: "</a>" },
-    { title: t.MENU_FMT_REFERENCE_TEXT, icon: "bookmark", before: '<tg-reference name="reference-name">', inner: "Text", after: "</tg-reference>" },
+    { title: t.MENU_FMT_REFERENCE_LINK, icon: "link", insert: { kind: "reference", referenceMode: "link" } },
+    { title: t.MENU_FMT_REFERENCE_TEXT, icon: "bookmark", insert: { kind: "reference", referenceMode: "text" } },
     { title: t.MENU_FMT_FOOTER, icon: "separator-horizontal", before: "<footer>", inner: "Footer text", after: "</footer>" },
     { title: t.MENU_FMT_SUPERSCRIPT, icon: "arrow-up", before: "<sup>", inner: "Text", after: "</sup>" },
     { title: t.MENU_FMT_SUBSCRIPT, icon: "arrow-down", before: "<sub>", inner: "Text", after: "</sub>" },
-    { title: t.MENU_FMT_MATH, icon: "sigma", before: "<tg-math-block>", inner: "E = mc^2", after: "</tg-math-block>" },
-    { title: t.MENU_FMT_CAPTIONED_MEDIA, icon: "image", before: '<figure>\n<img src="https://example.com/photo.jpg">\n<figcaption>', inner: "Caption", after: "</figcaption>\n</figure>\n" },
-    { title: t.MENU_FMT_MAP, icon: "navigation", before: '<tg-map lat="', inner: "0.0", after: '" long="0.0" zoom="15"/>' },
-    { title: t.MENU_FMT_COLLAGE, icon: "layout-grid", before: '<tg-collage>\n<img src="', inner: "https://example.com/1.jpg", after: '">\n<img src="https://example.com/2.jpg">\n</tg-collage>\n' },
-    { title: t.MENU_FMT_SLIDESHOW, icon: "gallery-vertical", before: '<tg-slideshow>\n<img src="', inner: "https://example.com/1.jpg", after: '">\n<img src="https://example.com/2.jpg">\n</tg-slideshow>\n' },
+    { title: t.MENU_FMT_MATH, icon: "sigma", insert: { kind: "math", mathDisplay: true } },
+    { title: t.MENU_FMT_CAPTIONED_MEDIA, icon: "image", insert: { kind: "media", mediaLayout: "single" } },
+    { title: t.MENU_FMT_MAP, icon: "navigation", insert: { kind: "map" } },
+    { title: t.MENU_FMT_COLLAGE, icon: "layout-grid", insert: { kind: "media", mediaLayout: "collage" } },
+    { title: t.MENU_FMT_SLIDESHOW, icon: "gallery-vertical", insert: { kind: "media", mediaLayout: "slideshow" } },
 ];
 
 export default class SendToTelegramPlugin extends Plugin {
@@ -112,8 +117,10 @@ export default class SendToTelegramPlugin extends Plugin {
     // Both items live in their own section rendered directly below Obsidian's formatting section.
     private registerEditorMenu() {
         this.registerEvent(
-            this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor) => {
+            this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor, info: MarkdownView | MarkdownFileInfo) => {
                 this.placeSectionBelowFormatting(menu, MENU_SECTION);
+                const openInsert = (preset: InsertPreset) =>
+                    new InsertModal(this.app, editor, info.file?.path ?? "", () => this.customEmojiPreviews(), preset).open();
 
                 menu.addItem((item) => {
                     item.setTitle(t.MENU_INSERT_SPLIT).setIcon("scissors").setSection(MENU_SECTION);
@@ -127,7 +134,7 @@ export default class SendToTelegramPlugin extends Plugin {
 
                 menu.addItem((item) => {
                     item.setTitle(t.MENU_INSERT_BUTTONS).setIcon("mouse-pointer-click").setSection(MENU_SECTION);
-                    item.onClick(() => this.insertButtons(editor));
+                    item.onClick(() => openInsert({ kind: "button" }));
                 });
 
                 menu.addItem((item) => {
@@ -137,7 +144,10 @@ export default class SendToTelegramPlugin extends Plugin {
                     for (const opt of richFormattingOptions()) {
                         submenu.addItem((sub) => {
                             sub.setTitle(opt.title).setIcon(opt.icon);
-                            sub.onClick(() => this.insertFormatting(editor, opt.before, opt.inner, opt.after));
+                            sub.onClick(() => {
+                                if (opt.insert) openInsert(opt.insert);
+                                else this.insertFormatting(editor, opt.before, opt.inner, opt.after);
+                            });
                         });
                     }
                 });
@@ -187,22 +197,6 @@ export default class SendToTelegramPlugin extends Plugin {
         // Place cursor on the "Content goes here" line
         const newPos = editor.getCursor();
         editor.setCursor({ line: newPos.line - 2, ch: 0 });
-        editor.focus();
-    }
-
-    // Inserts a `tg-buttons` block (see parseButtonRows in src/markdown.ts) as its own block at
-    // the cursor: one row with one link button, its label selected so the user can type over it.
-    // A code fence has to start a line, so text on either side is pushed to its own paragraph.
-    private insertButtons(editor: Editor): void {
-        const cursor = editor.getCursor("from");
-        const end = editor.getCursor("to");
-        const before = editor.getLine(cursor.line).slice(0, cursor.ch).trim().length > 0 ? "\n\n" : "";
-        const after = editor.getLine(end.line).slice(end.ch).trim().length > 0 ? "\n\n" : "";
-        const head = `${before}\`\`\`tg-buttons\n<button href="https://example.com">`;
-        const label = "Button";
-        editor.replaceSelection(`${head}${label}</button>\n\`\`\`${after}`);
-        const start = editor.offsetToPos(editor.posToOffset(cursor) + head.length);
-        editor.setSelection(start, { line: start.line, ch: start.ch + label.length });
         editor.focus();
     }
 
@@ -467,7 +461,7 @@ export default class SendToTelegramPlugin extends Plugin {
             } else {
                 // ── GramJS (User API) path ────────────────────────────────────
                 for (const target of targets) {
-                    const singleChannel: TelegramChannel = { ...channel, chatId: target.id, chatTitle: target.title, topicId: target.topicId, replyTo: target.replyTo };
+                    const singleChannel: TelegramChannel = { ...channel, chatId: target.id, chatTitle: target.title, topicId: target.topicId };
                     const { links, commentLinks, errors, scheduled, postLinks } = await sendNoteToTelegram(
                         this.app, file, singleChannel, this.settings, accountSecrets!, silent, attachUnderText,
                         this.settings.treatMdEmbedsAsComments, updateLink, scheduleDate,
@@ -544,6 +538,8 @@ export default class SendToTelegramPlugin extends Plugin {
                     new Notice(t.NOTICE_ERR_SCHEDULED_COMMENTS);
                 } else if (msg.includes("SPLIT_LINK_NOT_FOUND")) {
                     new Notice(t.NOTICE_ERR_SPLIT_LINK_NOT_FOUND);
+                } else if (msg.includes("REPLY_TARGET_NOT_FOUND") || msg.includes("REPLY_MESSAGE_ID_INVALID") || msg.includes("MESSAGE TO BE REPLIED NOT FOUND")) {
+                    new Notice(t.NOTICE_ERR_REPLY_NOT_FOUND);
                 } else if (msg.includes("EMOJI")) {
                     new Notice(t.NOTICE_ERR_CUSTOM_EMOJI);
                 } else if (msg.includes("PREMIUM")) {
