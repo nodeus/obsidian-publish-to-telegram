@@ -1,0 +1,1548 @@
+/* ─── Settings: general & presets ─────────────────────────────────────────────── */
+
+.telegram-plugin-description {
+    font-size: var(--font-smallest);
+    margin-left: 16px;
+    margin-right: 16px;
+    margin-bottom: 20px;
+}
+
+.telegram-bordered-setting.setting-item {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    background-color: var(--setting-items-background);
+    padding: 20px 24px;
+    margin-bottom: 8px;
+}
+
+/* ── Preset creation panel ── */
+
+.telegram-add-preset-section {
+    background-color: var(--setting-items-background);
+    border-radius: var(--setting-items-radius);
+    border: 1px solid var(--background-modifier-border);
+    display: flex;
+    flex-direction: column;
+    padding: 24px;
+    margin-bottom: 16px;
+}
+
+.telegram-add-preset-title {
+    font-weight: var(--font-medium);
+    color: var(--text-normal);
+    font-size: var(--font-ui-medium);
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+
+.telegram-add-preset-description {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    line-height: var(--line-height-normal);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-top: 12px;
+    white-space: pre-wrap;
+}
+
+.telegram-add-preset-button-row {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+body .telegram-add-button {
+    background-color: var(--interactive-accent);
+    color: var(--text-on-accent);
+    font-weight: var(--font-semibold);
+    flex-grow: 1;
+}
+
+body .telegram-add-button:hover {
+    background-color: var(--interactive-accent-hover);
+}
+
+body .telegram-link-button {
+    background-color: transparent;
+    box-shadow: none;
+    border: 1px solid var(--setting-items-border-color);
+    flex-grow: 1;
+}
+
+body .telegram-link-button:hover {
+    background-color: var(--setting-items-border-color);
+    box-shadow: none;
+    border: 1px solid var(--setting-items-border-color);
+}
+
+/* ── Preset cards ── */
+
+.telegram-channel-item {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    padding-left: 24px;
+    padding-right: 24px;
+    padding-bottom: 24px;
+    padding-top: 12px;
+    margin-bottom: 16px;
+    background-color: var(--setting-items-background);
+    display: flex;
+    flex-direction: column;
+}
+
+.telegram-channel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: top;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.telegram-header-title-container {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-grow: 1;
+}
+
+.telegram-header-name {
+    font-weight: var(--font-medium);
+    font-size: var(--font-ui-medium);
+}
+
+body .telegram-edit-button {
+    background-color: var(--setting-items-background);
+    box-shadow: none;
+    height: 44px;
+    width: 44px;
+    flex-shrink: 0;
+}
+
+body .telegram-edit-button:hover {
+    color: var(--interactive-accent);
+}
+
+body .telegram-delete-button {
+    background-color: var(--setting-items-background);
+    box-shadow: none;
+    height: 44px;
+    width: 44px;
+    flex-shrink: 0;
+}
+
+body .telegram-delete-button:hover {
+    color: var(--text-error);
+}
+
+/* ── Preset fields ── */
+
+.telegram-method-setting.setting-item {
+    padding: 16px 0;
+    margin-bottom: 0;
+}
+
+.telegram-account-setting.setting-item {
+    border-top: none;
+    padding: 16px 0;
+    margin-bottom: 0;
+}
+
+.telegram-secondary-setting.setting-item {
+    padding: 16px 0;
+    margin-bottom: 0;
+}
+
+.setting-item.telegram-bot-token-setting {
+    padding: 16px 0;
+    margin-bottom: 0;
+}
+
+.setting-item.telegram-bot-token-setting input[type="text"],
+.setting-item.telegram-bot-token-setting input[type="password"] {
+    width: 100%;
+    min-width: 0;
+}
+
+.telegram-preset-default.setting-item {
+    padding-top: 16px;
+    padding-bottom: 16px;
+    padding-left: 0px;
+    padding-right: 0px;
+    margin-bottom: 0px;
+}
+
+/* ─── Settings: chat picker ────────────────────────────────────────────────────── */
+
+.telegram-chat-picker {
+    margin-top: 12px;
+    margin-bottom: 12px;
+}
+
+.telegram-chat-picker .telegram-chat-picker-field {
+    border: 1px solid var(--setting-items-border-color);
+    background-color: transparent;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 8px 8px;
+    min-height: 28px;
+    cursor: text;
+    overflow: hidden;
+    border-radius: var(--radius-s);
+}
+
+/* No chips yet: input fills full width so the placeholder is visible */
+.telegram-chat-picker .telegram-chat-picker-field .telegram-chat-search {
+    flex: 1;
+    min-width: 60px;
+    border: none;
+    background: transparent;
+    color: var(--text-normal);
+    font-size: var(--font-ui-small);
+    outline: none;
+    font-family: inherit;
+    padding: 0 2px;
+    box-shadow: none;
+}
+
+/* Chips present: input shrinks to cursor width and sits inline after the last chip */
+.telegram-chat-picker .telegram-chat-picker-field.has-chips .telegram-chat-search {
+    field-sizing: content;
+    flex: 0 1 auto;
+    min-width: 2ch;
+    padding: 0;
+}
+
+.telegram-chat-picker .telegram-chat-picker-field .telegram-chat-search::placeholder {
+    color: var(--text-faint);
+}
+
+.telegram-chat-picker .telegram-chat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: var(--tag-padding-y) var(--tag-padding-x);
+    background-color: var(--tag-background);
+    color: var(--tag-color);
+    border-radius: var(--tag-radius);
+    font-size: var(--tag-size, var(--font-ui-smaller));
+    font-weight: var(--tag-weight, var(--font-medium));
+    max-width: 100%;
+    text-decoration: none;
+}
+
+.telegram-chat-picker .telegram-chat-chip-text {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+    font-weight: var(--font-normal);
+}
+
+.telegram-chat-picker .telegram-chat-chip-remove {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    color: var(--tag-color);
+    opacity: 0.55;
+    cursor: pointer;
+    box-shadow: none;
+    border-radius: var(--radius-s);
+}
+
+.telegram-chat-picker .telegram-chat-chip-remove:hover,
+.telegram-chat-picker .telegram-chat-chip.remove-hover .telegram-chat-chip-text {
+    opacity: 1;
+    color: var(--pill-color-remove-hover);
+}
+
+.telegram-chat-picker .telegram-chat-chip-remove svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* Ad-hoc (preset-less) publishing: bordered box matching the modal's other sections */
+.telegram-adhoc-box {
+    padding: 16px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    margin-bottom: 8px;
+}
+
+.telegram-adhoc-box .telegram-chat-picker {
+    margin-top: 0;
+}
+
+/* author + method dropdowns side by side, each dropping to its own full-width row when
+   there isn't enough space for its text (min-width forces a wrap instead of squeezing) */
+.telegram-adhoc-selectors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 0;
+}
+
+.telegram-adhoc-selectors .telegram-adhoc-select {
+    flex: 1 1 180px;
+    min-width: 180px;
+}
+
+.telegram-adhoc-selectors .telegram-adhoc-select select {
+    width: 100%;
+}
+
+/* ─── Authentication ───────────────────────────────────────────────────────────── */
+
+/* ── Status bar ── */
+
+.telegram-auth-status {
+    position: relative;
+    z-index: 1;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    background-color: var(--setting-items-background);
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    margin-bottom: 8px;
+}
+
+.telegram-auth-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+.telegram-auth-actions .telegram-link-button {
+    flex: 1 1 auto;
+    min-width: max-content;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+}
+
+/* Highlight the button whose inline panel is currently open */
+body .telegram-auth-actions .telegram-link-button.is-active {
+    background-color: var(--interactive-accent);
+    color: var(--text-on-accent);
+    border-color: var(--interactive-accent);
+}
+
+body .telegram-auth-actions .telegram-link-button.is-active:hover {
+    background-color: var(--interactive-accent-hover);
+    border-color: var(--interactive-accent-hover);
+}
+
+.telegram-btn-icon {
+    display: inline-flex;
+    align-items: center;
+    margin-right: 6px;
+}
+
+.telegram-btn-icon .svg-icon {
+    width: 16px;
+    height: 16px;
+}
+
+.telegram-auth-inline {
+    margin-bottom: 8px;
+}
+
+.telegram-auth-inline.is-hidden {
+    display: none;
+}
+
+/* Collapsed anchor row for the declarative settings definition (Obsidian 1.13+):
+   invisible, but kept in the layout so the settings search can scroll to it. */
+.telegram-settings-anchor {
+    height: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+}
+
+/* Narrow screens: tighten padding and stack the action buttons full-width. */
+@media (max-width: 520px) {
+    .telegram-auth-status {
+        padding: 12px;
+    }
+
+    .telegram-auth-actions .telegram-link-button {
+        flex: 1 1 100%;
+    }
+}
+
+/* ── Add bot token form ── */
+
+.telegram-add-token-form {
+    position: relative;
+    z-index: 0;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    background-color: var(--setting-items-background);
+    padding: 24px;
+    padding-top: 40px;
+    margin-top: -24px;
+}
+
+.telegram-add-token-form .setting-item {
+    border: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* Keep the label compact so the token input + Save button fill the row */
+.telegram-add-token-input .setting-item-info {
+    flex: 0 1 auto;
+    margin-right: 16px;
+}
+
+.telegram-add-token-input .setting-item-control {
+    flex: 1;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.telegram-add-token-input .setting-item-control input[type="password"],
+.telegram-add-token-input .setting-item-control input[type="text"] {
+    flex: 1;
+    width: 100%;
+    min-width: 160px;
+}
+
+/* Narrow screens: stack the label above a full-width input with the buttons wrapping. */
+@media (max-width: 520px) {
+    .telegram-add-token-form {
+        padding: 16px;
+        padding-top: 36px;
+    }
+
+    .telegram-add-token-input.setting-item {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+
+    .telegram-add-token-input .setting-item-info {
+        margin-right: 0;
+    }
+
+    /* Input takes its own row; the buttons wrap onto the next line. */
+    .telegram-add-token-input .setting-item-control input[type="password"],
+    .telegram-add-token-input .setting-item-control input[type="text"] {
+        flex-basis: 100%;
+    }
+}
+
+/* ── Credentials card ── */
+
+.telegram-credentials-card {
+    position: relative;
+    z-index: 0;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    background-color: var(--setting-items-background);
+    padding: 24px;
+    padding-top: 40px;
+    margin-top: -24px;
+}
+
+.telegram-credentials-heading {
+    margin: 16px 0px 12px;
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+}
+
+.telegram-credentials-heading:first-child {
+    margin-top: 0;
+}
+
+.telegram-credentials-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.telegram-credentials-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--input-radius);
+    background-color: var(--background-secondary);
+}
+
+.telegram-credentials-row-name {
+    color: var(--text-normal);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.telegram-credentials-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.telegram-credentials-rename-input {
+    width: 100%;
+}
+
+.telegram-credentials-empty {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+    margin: 0 0 4px;
+}
+
+/* ── Login & QR card ── */
+
+.telegram-auth-card {
+    position: relative;
+    z-index: 0;
+    margin: -24px auto 0;
+    padding: 24px;
+    padding-top: 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    background-color: var(--setting-items-background);
+    align-items: center;
+}
+
+.telegram-auth-header {
+    display: grid;
+    grid-template-columns: 28px 1fr 28px;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.telegram-auth-card .telegram-auth-back {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    padding: 0;
+}
+
+.telegram-auth-card .telegram-auth-back:hover {
+    background-color: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+.telegram-auth-card .telegram-auth-back.is-hidden {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.telegram-auth-card .telegram-auth-submit.is-hidden {
+    display: none;
+}
+
+.telegram-auth-title {
+    font-size: var(--font-ui-medium);
+    font-weight: var(--font-semibold);
+    color: var(--text-normal);
+    text-align: center;
+}
+
+.telegram-auth-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.telegram-auth-input {
+    min-width: 180px;
+    padding: 8px 12px;
+    background-color: var(--background-modifier-form-field);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--input-radius);
+    color: var(--text-normal);
+    font-size: var(--font-ui-small);
+    box-sizing: border-box;
+    outline: none;
+    font-family: inherit;
+}
+
+.telegram-auth-input::placeholder {
+    color: var(--text-faint);
+}
+
+.telegram-auth-input:focus {
+    border-color: var(--interactive-accent);
+}
+
+body .telegram-auth-submit {
+    min-width: 180px;
+    padding: 12px;
+    background-color: var(--interactive-accent);
+    color: var(--text-on-accent);
+    border: none;
+    border-radius: var(--button-radius);
+    font-size: var(--font-ui-small);
+    font-weight: var(--font-semibold);
+    cursor: pointer;
+    font-family: inherit;
+}
+
+body .telegram-auth-submit:hover {
+    background-color: var(--interactive-accent-hover);
+}
+
+body .telegram-auth-submit:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.telegram-auth-note {
+    max-width: 280px;
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    text-align: center;
+    margin: 0;
+}
+
+.telegram-qr-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 200px;
+    height: 200px;
+}
+
+.telegram-qr-wrap svg {
+    width: 200px;
+    height: 200px;
+    border-radius: var(--radius-s);
+}
+
+.telegram-qr-loading {
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.telegram-auth-card .telegram-auth-link-btn {
+    background-color: transparent;
+    background: transparent;
+    border: none;
+    outline: none;
+    box-shadow: none;
+    color: var(--text-accent);
+    cursor: pointer;
+    font-size: var(--font-ui-smaller);
+    text-decoration: underline;
+    text-align: center;
+    padding: 0;
+    font-family: inherit;
+    display: block;
+    width: 100%;
+}
+
+/* ─── Advanced publishing modal ────────────────────────────────────────────────── */
+
+.telegram-modal-heading {
+    font-size: var(--font-ui-medium);
+    font-weight: var(--font-medium);
+    margin-top: 24px;
+    margin-bottom: 16px;
+    padding-left: 8px;
+}
+
+.telegram-modal-heading:first-of-type {
+    margin-top: 16px;
+}
+
+/* ── Preset list ── */
+
+.telegram-multi-preset-item {
+    display: flex;
+    flex-direction: column;
+    padding: 20px 16px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    margin-bottom: 8px;
+    transition: opacity 0.15s ease;
+}
+
+.telegram-multi-preset-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.telegram-multi-preset-control {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.telegram-multi-preset-name {
+    font-size: var(--font-ui-medium);
+    color: var(--text-normal);
+}
+
+/* Per-preset method picker, revealed under the row when the preset is toggled on. */
+.telegram-multi-preset-methods {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.telegram-multi-preset-methods.is-hidden {
+    display: none;
+}
+
+.telegram-preset-method-option {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-left: 4px;
+}
+
+.telegram-preset-method-label {
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+}
+
+.telegram-multi-preset-item.is-disabled,
+.telegram-option-item.is-disabled {
+    opacity: 0.35;
+    pointer-events: none;
+    user-select: none;
+}
+
+.telegram-update-channel-hint {
+    font-size: var(--font-ui-smaller);
+    color: var(--text-accent);
+    margin-top: 4px;
+}
+
+.telegram-update-channel-hint.is-error {
+    color: var(--text-error);
+}
+
+/* ── Option rows ── */
+
+.telegram-option-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 16px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    margin-bottom: 8px;
+}
+
+.telegram-option-text {
+    display: flex;
+    flex-direction: column;
+}
+
+.telegram-option-name {
+    font-size: var(--font-ui-medium);
+    color: var(--text-normal);
+}
+
+.telegram-option-desc {
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+
+/* ── Split post layout ── */
+
+/* Editing narrows the previews to the parts (and comments) the edit touches — the rest
+   are hidden rather than rebuilt, so their settings survive a change of selection. */
+.telegram-split-section.is-hidden,
+.telegram-split-post.is-hidden,
+.telegram-split-comments-header.is-hidden,
+.telegram-split-comment.is-hidden,
+.telegram-option-item.is-hidden {
+    display: none;
+}
+
+/* Each post is its own bordered card; the preview inside is separated from the
+   button row only by a top border. overflow:hidden clips the preview (and the
+   expand fade bar) to the card's rounded corners. */
+.telegram-split-post {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--setting-items-radius);
+    margin-bottom: 16px;
+    overflow: hidden;
+}
+
+/* No wrapping: when the row overflows, the date pill and send toggle relocate to the
+   --bottom row under the preview instead (see the modal's per-post ResizeObserver). */
+.telegram-split-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 12px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+}
+
+.telegram-split-controls--bottom {
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.telegram-split-controls--bottom:empty {
+    display: none;
+}
+
+body .telegram-split-send-btn {
+    margin-left: auto;
+}
+
+body .telegram-split-circle-btn {
+    /* flex: 0 0 auto + a hard width clamp: Obsidian's mobile (phone + tablet) base styles
+       give plain <button>s flex-grow / full width for touch, which on the wide tablet row
+       stretched these fixed icon buttons into empty horizontal pills. flex-shrink alone
+       doesn't stop growth, so the box is pinned here. */
+    flex: 0 0 auto;
+    width: 32px;
+    min-width: 32px;
+    max-width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--background-modifier-border);
+    background-color: transparent;
+    color: var(--icon-color, var(--text-muted));
+    cursor: pointer;
+    box-shadow: none;
+}
+
+/* Pin the icon size too, so it never depends on Obsidian's platform-varying --icon-size. */
+body .telegram-split-circle-btn .svg-icon {
+    width: 18px;
+    height: 18px;
+}
+
+/* These setIcon() lucide icons sit inside flex containers (the round buttons, the emoji
+   tabs). On the tablet layout they get flex-shrunk to width:0 on the main axis — the computed
+   height stays right but the width collapses, so the icon is present yet invisible (phone and
+   desktop leave the container enough room, so it never shrinks there). flex-shrink:0 keeps
+   each icon at its set size; the stroke/colour pins guard against Obsidian leaving --icon-*
+   unset in these detached containers. */
+body .telegram-split-circle-btn .svg-icon,
+body .telegram-split-expand .svg-icon,
+.telegram-emoji-panel .telegram-emoji-tab svg,
+.telegram-emoji-panel .telegram-emoji-search-icon svg {
+    flex-shrink: 0;
+    stroke: currentColor;
+    stroke-width: 2px;
+}
+
+body .telegram-split-circle-btn:hover {
+    background-color: var(--background-modifier-hover);
+}
+
+body .telegram-split-circle-btn.is-active {
+    background-color: var(--interactive-accent);
+    border-color: var(--interactive-accent);
+    color: var(--text-on-accent);
+}
+
+body .telegram-split-circle-btn.is-disabled {
+    opacity: 0.35;
+    pointer-events: none;
+}
+
+.telegram-split-schedule-pill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 999px;
+    background-color: var(--background-primary);
+}
+
+.telegram-split-schedule-pill.is-disabled {
+    opacity: 0.35;
+    pointer-events: none;
+}
+
+input.telegram-split-schedule-input {
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+    height: 100%;
+    color: var(--text-normal);
+    font-size: var(--font-ui-smaller);
+    cursor: pointer;
+}
+
+input.telegram-split-schedule-input:focus {
+    box-shadow: none;
+}
+
+/* Match the native calendar indicator to the size of the row's lucide icons. */
+input.telegram-split-schedule-input::-webkit-calendar-picker-indicator {
+    width: var(--icon-size, 18px);
+    height: var(--icon-size, 18px);
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+}
+
+.telegram-split-preview {
+    position: relative;
+    min-width: 0;
+    border-top: 1px solid var(--background-modifier-border);
+    padding: 16px 16px 0px 16px;
+    background-color: var(--background-primary);
+}
+
+.telegram-split-preview.no-expand {
+    padding-bottom: 6px;
+}
+
+/* Collapsed clamp: 1.5× taller when the note splits into several posts, 3× taller
+   for a single previewed post (the --single class comes from renderSplitSection). */
+.telegram-split-preview-content {
+    max-height: calc(6.75em * var(--line-height-normal, 1.5));
+    overflow: hidden;
+}
+
+.telegram-split-section--single .telegram-split-preview-content {
+    max-height: calc(13.5em * var(--line-height-normal, 1.5));
+}
+
+/* ── Pre-written comment previews ── */
+
+.telegram-split-comments-header {
+    border-top: 1px solid var(--background-modifier-border);
+    padding: 12px 16px;
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-semibold);
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+/* Indented from the left so the comments read as attached to, not part of, the post. */
+/* position:relative anchors the same expand fade bar the post preview uses; the
+   bottom padding gives the fade room and shrinks when nothing is clipped (.no-expand). */
+.telegram-split-comment {
+    position: relative;
+    padding: 16px 16px 0px 16px;
+    background-color: var(--background-primary);
+}
+
+.telegram-split-comment.no-expand {
+    padding-bottom: 12px;
+}
+
+.telegram-split-comment + .telegram-split-comment {
+    border-top: 1px solid var(--background-modifier-border);
+    padding-top: 12px;
+}
+
+.telegram-split-comment-content {
+    max-height: calc(4.5em * var(--line-height-normal, 1.5));
+    overflow: hidden;
+}
+
+/* Expanded: square scrollable box, matching the post preview's behaviour. */
+.telegram-split-comment.is-expanded .telegram-split-comment-content {
+    max-height: none;
+    aspect-ratio: 1 / 1;
+    overflow-y: auto;
+    padding-bottom: 40px;
+}
+
+.telegram-split-comment-content > :first-child {
+    margin-top: 0;
+}
+
+.telegram-split-comment-content > :last-child {
+    margin-bottom: 0;
+}
+
+/* ── In-preview link-preview card (imitates Telegram's webpage preview) ── */
+
+.telegram-split-linkpreview {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 6px 0;
+    padding: 6px 10px;
+    border-left: 3px solid var(--interactive-accent);
+    border-radius: var(--radius-s);
+    background-color: var(--background-secondary);
+}
+
+.telegram-split-linkpreview.is-hidden {
+    display: none;
+}
+
+.telegram-split-linkpreview-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.telegram-split-linkpreview-site {
+    color: var(--text-accent);
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-semibold);
+}
+
+.telegram-split-linkpreview-title {
+    font-size: var(--font-ui-small);
+    font-weight: var(--font-medium);
+    overflow-wrap: anywhere;
+}
+
+.telegram-split-linkpreview-desc {
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+img.telegram-split-linkpreview-image {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: var(--radius-s);
+    flex-shrink: 0;
+}
+
+/* The link chosen as the post's link-preview source. */
+body .telegram-split-preview-content a.is-preview-source {
+    background-color: var(--text-highlight-bg);
+    border-radius: var(--radius-s);
+    padding: 0 2px;
+}
+
+.telegram-split-preview-content > :first-child {
+    margin-top: 0;
+}
+
+.telegram-split-preview-content > :last-child {
+    margin-bottom: 0;
+}
+
+/* Expanded: the preview becomes a square box whose content scrolls. The bottom padding
+   matches the fade bar's height so the last lines can scroll clear of the overlay
+   instead of ending up hidden underneath it. */
+.telegram-split-preview.is-expanded .telegram-split-preview-content {
+    max-height: none;
+    aspect-ratio: 1 / 1;
+    overflow-y: auto;
+    padding-bottom: 40px;
+}
+
+/* Full-width fade bar: opaque at the bottom edge, dissolving to full transparency at
+   its top end. The transparent stop reuses the background color at zero alpha so the
+   fade never picks up a grey tint from the `transparent` keyword (rgba(0,0,0,0)). */
+body .telegram-split-expand {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    background: linear-gradient(to top, var(--background-primary), rgb(from var(--background-primary) r g b / 0%));
+    color: var(--icon-color);
+    cursor: pointer;
+    box-shadow: none;
+}
+
+body .telegram-split-expand:hover {
+    color: var(--text-normal);
+}
+
+body .telegram-split-expand .svg-icon {
+    width: 20px;
+    height: 20px;
+}
+
+/* ── Footer buttons ── */
+
+.telegram-modal-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.telegram-modal-buttons .mod-cta {
+    width: 100%;
+}
+
+@media (max-width: 520px) {
+    .telegram-option-item.telegram-option-item--edit {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .telegram-modal-buttons {
+        margin-bottom: 16px;
+    }
+}
+
+/* ─── Changelog ────────────────────────────────────────────────────────────────── */
+
+/* ── Banner ── */
+
+.telegram-changelog-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 24px;
+    margin-bottom: 8px;
+    border: 1px solid var(--setting-items-border-color);
+    border-radius: var(--setting-items-radius);
+    background-color: var(--setting-items-background);
+    font-size: var(--font-ui-small);
+    color: var(--text-normal);
+}
+
+.telegram-changelog-banner-text {
+    flex: 1;
+}
+
+body .telegram-changelog-version-link {
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    box-shadow: none;
+    outline: none;
+    color: var(--text-accent);
+    cursor: pointer;
+    text-decoration: underline;
+    font-size: inherit;
+    font-family: inherit;
+    font-weight: var(--font-semibold);
+    height: auto;
+}
+
+body .telegram-changelog-version-link:hover {
+    color: var(--text-accent-hover);
+    background: none;
+    box-shadow: none;
+}
+
+body .telegram-changelog-close {
+    background: none;
+    box-shadow: none;
+    border: none;
+    padding: 2px;
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: var(--radius-s);
+    flex-shrink: 0;
+    margin-left: 8px;
+}
+
+body .telegram-changelog-close:hover {
+    background-color: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+/* ── Modal ── */
+
+.telegram-changelog-modal {
+    max-width: 680px;
+}
+
+.telegram-changelog-modal h2 {
+    margin-top: 0;
+    margin-bottom: 12px;
+    font-size: var(--font-ui-large);
+}
+
+.telegram-changelog-modal h3 {
+    margin-top: 20px;
+    margin-bottom: 8px;
+    font-size: var(--font-ui-medium);
+    color: var(--text-normal);
+}
+
+.telegram-changelog-modal p,
+.telegram-changelog-modal li {
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+    line-height: var(--line-height-normal);
+}
+
+.telegram-changelog-modal ul,
+.telegram-changelog-modal ol {
+    padding-left: 20px;
+    margin-bottom: 12px;
+}
+
+.telegram-changelog-modal hr {
+    margin: 20px 0;
+    border-color: var(--background-modifier-border);
+}
+
+/* ─── Formatting help modal ────────────────────────────────────────────────────── */
+
+.telegram-formatting-help-modal {
+    max-width: 680px;
+    /* Obsidian disables text selection inside modals; re-enable it here so the
+       user guide can be selected and copied. */
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: auto;
+}
+
+.telegram-formatting-help-modal * {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.telegram-formatting-help-modal table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+    margin-bottom: 16px;
+    font-size: var(--font-ui-smaller);
+}
+
+.telegram-formatting-help-modal th,
+.telegram-formatting-help-modal td {
+    padding: 8px 12px;
+    text-align: left;
+    border: 1px solid var(--background-modifier-border);
+    vertical-align: top;
+    line-height: var(--line-height-normal);
+}
+
+.telegram-formatting-help-modal th {
+    background-color: var(--background-secondary);
+    font-weight: var(--font-semibold);
+    color: var(--text-normal);
+}
+
+.telegram-formatting-help-modal tr:nth-child(even) td {
+    background-color: var(--background-primary-alt);
+}
+
+.telegram-formatting-help-modal h2 {
+    margin-top: 0;
+    margin-bottom: 12px;
+    font-size: var(--font-ui-large);
+}
+
+.telegram-formatting-help-modal h3 {
+    margin-top: 20px;
+    margin-bottom: 8px;
+    font-size: var(--font-ui-medium);
+    color: var(--text-normal);
+}
+
+.telegram-formatting-help-modal p {
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+    margin-bottom: 8px;
+}
+
+.telegram-formatting-help-modal ul,
+.telegram-formatting-help-modal ol {
+    padding-left: 20px;
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+    margin-bottom: 12px;
+}
+
+.telegram-formatting-help-modal code {
+    background-color: var(--code-background);
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: var(--font-smaller);
+}
+
+/* ─── Emoji picker ─────────────────────────────────────────────────────────────── */
+
+/* Floating bar anchored under the editor's current line: a row of category tabs above a
+   scrollable emoji grid, laid out like Telegram's own emoji panel. Positioned in viewport
+   coordinates (position: fixed), so it follows the cursor as the note scrolls. */
+.telegram-emoji-panel {
+    position: fixed;
+    z-index: var(--layer-popover);
+    display: flex;
+    flex-direction: column;
+    width: 336px;
+    max-width: calc(100vw - 16px);
+    overflow: hidden;
+    background-color: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    box-shadow: var(--shadow-s);
+}
+
+/* Search row on top of the bar, as in Telegram's panel: a magnifier and a borderless
+   field that filters the whole set (English names and Russian keywords). */
+.telegram-emoji-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.telegram-emoji-search-icon {
+    display: flex;
+    flex: 0 0 auto;
+    color: var(--text-faint);
+}
+
+.telegram-emoji-search-icon svg {
+    width: 15px;
+    height: 15px;
+}
+
+.telegram-emoji-panel .telegram-emoji-search-input {
+    flex: 1;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    font-size: var(--font-ui-small);
+    color: var(--text-normal);
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+/* Obsidian's default input styling adds a focus ring (box-shadow) and shifts the field's
+   background/border on hover; the borderless search box wants neither, so it stays flat. */
+.telegram-emoji-panel .telegram-emoji-search-input:hover,
+.telegram-emoji-panel .telegram-emoji-search-input:focus,
+.telegram-emoji-panel .telegram-emoji-search-input:focus-visible,
+.telegram-emoji-panel .telegram-emoji-search-input:active {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+.telegram-emoji-panel .telegram-emoji-search-input::placeholder {
+    color: var(--text-faint);
+}
+
+.telegram-emoji-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.telegram-emoji-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+/* Tabs carry either the category's first emoji or (for "Recent") a lucide clock icon,
+   so both variants are centred in the same square. */
+.telegram-emoji-panel .telegram-emoji-tab {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    font-size: 17px;
+    line-height: 1;
+    color: var(--text-muted);
+    background-color: transparent;
+    border: none;
+    border-radius: var(--radius-s);
+    box-shadow: none;
+    cursor: pointer;
+}
+
+.telegram-emoji-panel .telegram-emoji-tab:hover {
+    background-color: var(--background-modifier-hover);
+}
+
+.telegram-emoji-panel .telegram-emoji-tab.is-active {
+    color: var(--text-normal);
+    background-color: var(--background-modifier-active-hover, var(--background-modifier-hover));
+}
+
+.telegram-emoji-panel .telegram-emoji-tab svg {
+    width: 16px;
+    height: 16px;
+}
+
+.telegram-emoji-scroll {
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 0 6px 8px;
+    overscroll-behavior: contain;
+}
+
+/* Sticky heading, as in Telegram: the current category stays visible while its rows scroll. */
+.telegram-emoji-section-title {
+    position: sticky;
+    /* -1px, not 0: sub-pixel rounding of the sticky header otherwise leaves a hairline of the
+       scrolling grid showing between it and the tabs' bottom border. The overlap is swallowed
+       by the title's own top padding, so nothing visible is clipped. */
+    top: -1px;
+    z-index: 1;
+    padding: 8px 4px 4px;
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-semibold);
+    color: var(--text-muted);
+    background-color: var(--background-primary);
+}
+
+.telegram-emoji-grid {
+    display: grid;
+    /* minmax(0, 1fr) rather than 1fr: a plain 1fr is minmax(auto, 1fr), whose auto floor is
+       the tile's min-content — and a wide emoji glyph then stretches its column past an even
+       eighth, so on a narrow (mobile) panel the eight columns no longer add up to the width.
+       That's what turned the grid into a non-square matrix with a horizontal scrollbar. */
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.telegram-emoji-panel .telegram-emoji-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 1 / 1;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    font-size: 22px;
+    line-height: 1;
+    overflow: hidden;
+    background-color: transparent;
+    border: none;
+    border-radius: var(--radius-s);
+    box-shadow: none;
+    cursor: pointer;
+}
+
+.telegram-emoji-panel .telegram-emoji-btn:hover {
+    background-color: var(--background-modifier-hover);
+}
+
+/* Some emoji are built from legacy text-default symbols (☺️ U+263A, ☹️, ✌️, ☝️, ✍️ …): even
+   with their U+FE0F selector, Chromium can pick the interface font's monochrome glyph over
+   the colour-emoji one, so a tile like ☺️ shows as a black outline among the colour emoji —
+   looking, misleadingly, like a Lucide icon. Forcing emoji presentation and putting a
+   colour-emoji font first makes every tile (and the emoji-glyph tabs) render in colour. */
+.telegram-emoji-panel .telegram-emoji-btn,
+.telegram-emoji-panel .telegram-emoji-tab,
+.telegram-inline-emoji {
+    font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", var(--font-interface, sans-serif);
+    font-variant-emoji: emoji;
+}
+
+/* Custom emoji (Premium) tiles: the pack's own artwork once its preview has been
+   downloaded, the fallback emoji until then. */
+.telegram-emoji-panel .telegram-emoji-btn .telegram-emoji-image {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+}
+
+/* Pack tabs carry the pack's icon at tab size. */
+.telegram-emoji-panel .telegram-emoji-tab .telegram-emoji-image {
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+}
+
+/* Vector-outline placeholder shown until the artwork arrives (or instead of it, when the
+   data centre holding the file can't be reached). */
+.telegram-emoji-panel .is-placeholder .telegram-emoji-image {
+    opacity: 0.75;
+}
+
+/* Loading / error / empty state, shown in place of the tabs and the grid. */
+.telegram-emoji-message {
+    padding: 16px;
+    text-align: center;
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+}
+
+/* Custom emoji drawn inline in the editor and in rendered notes, in place of the
+   `[👍](tg://emoji?id=…)` reference. Sized to the surrounding text so a line of them keeps
+   its normal height. */
+.telegram-inline-emoji {
+    display: inline-block;
+    vertical-align: text-bottom;
+    line-height: 1;
+}
+
+.telegram-inline-emoji img,
+.telegram-inline-emoji video {
+    width: 1.25em;
+    height: 1.25em;
+    object-fit: contain;
+    vertical-align: text-bottom;
+}
+
+.telegram-inline-emoji.is-placeholder img {
+    opacity: 0.75;
+}
+
+/* Obsidian's Live Preview marks the reference's URL (`tg://emoji?id=…`) as an external link
+   and paints its external-link icon on an empty formatting span left sitting right after our
+   emoji widget. The widget already stands in for the whole reference, so hide that leftover
+   icon — but only when it directly follows our emoji (across CodeMirror's widget-buffer
+   <img>s), so external-link icons on ordinary links elsewhere are untouched. */
+.telegram-inline-emoji + .cm-url.external-link,
+.telegram-inline-emoji + img + .cm-url.external-link,
+.telegram-inline-emoji + img + img + .cm-url.external-link {
+    display: none;
+}

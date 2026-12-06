@@ -80,10 +80,26 @@ the plain "self-contained" wording on every sync. Leave it: this file carries th
 - Docs mirroring: the fork adds the marker section as a top-level `### 7.` in both `README`s
   (as a Features entry only) and as `### 3.2` in both `USER_GUIDE`s; upstream sections below
   shift by one (e.g. Buttons becomes `3.5` in the guide).
-- `npm run lint` also lints the fork's untracked dirs (`.opencode/`, `fork-release/`, `docs/`),
-  so it is noisy by design. For a clean signal lint tracked sources directly:
-  `npx eslint main.ts src/ lang/` and `npx stylelint "styles.css"`.
 - The `release` script hardcodes the version (`fork-release/vX.Y.Z` twice in `package.json`) —
   update it on every bump, then run `npm run release`.
-- **Never `git add -A`.** `.mimocode/`, `.opencode/`, `docs/`, `fork-release/` and
-  `session-ses_*.md` are untracked local dirs that must not be committed. Stage paths explicitly.
+- **Tracked vs untracked paths.** `fork-release/` **is tracked** (the manual-install bundles
+  ship with the fork). Four paths are deliberately **untracked**, listed in `.git/info/exclude`
+  rather than `.gitignore` — upstream owns `.gitignore` and the sync reverts it:
+  `.opencode/` (retired), `.mimocode/`, `docs/`, `session-ses_*.md`. To re-list them:
+  `git check-ignore -v <path>`.
+- **Never `git add -A`.** Those four untracked dirs would be swept in. Stage paths explicitly:
+  `git add fork-release` for a release bump. (`.mimocode/` also carries a plan file whose
+  content duplicates the marker hunks — useful history, not a source of truth.)
+- **Lint must ignore the release bundles.** `fork-release/` holds minified `main.js` copies, and
+  `eslint .` / `stylelint "**/*.css"` would otherwise scan them (tens of thousands of problems
+  from generated code). `package.json`'s `lint:ts`/`lint:css` pass `--ignore-pattern` for
+  `fork-release/`, `.opencode/`, `.mimocode/` and `docs/`; keep those flags if you touch the
+  scripts. `.eslintignore` is dead in flat-config ESLint 9, and a nested `fork-release/.gitignore`
+  does not affect linters — hence the explicit flags.
+- **`fork-release/.gitignore` contains `!main.js`** and must stay: the root `.gitignore` has a
+  bare `main.js` rule (the root esbuild output), which also matches the bundles, so without the
+  negation no release bundle could ever be committed. That dotfile is fork-owned, so it survives
+  the upstream checkout.
+- `fork-release/v4.0.0/` also contains a stale `data.json` (real chat handles). It stays out of
+  git: the root `data.json` ignore rule matches it by basename, which is what we want — never
+  force-add it.

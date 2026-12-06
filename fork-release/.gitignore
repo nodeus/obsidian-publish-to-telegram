@@ -1,0 +1,6 @@
+# The root .gitignore excludes `main.js` (the live plugin bundle that esbuild writes to the
+# repo root), and that pattern also matches the bundles under fork-release/. Those bundles are
+# the point of this directory — a manual-install release must ship its main.js — so re-include
+# them here. This file is fork-owned: upstream has no fork-release/, so it survives
+# `git checkout upstream/main -- .` and travels with the fork.
+!main.js
