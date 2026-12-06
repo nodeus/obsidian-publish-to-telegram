@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mdToTelegramHtml, obsidianToRichMarkdown, rewriteEmbeds, richKindForExt, parseButtons, parseButtonRows, removeButtonBlocks, buttonsToRichMarkdown } from '../src/markdown';
+import { mdToTelegramHtml, obsidianToRichMarkdown, rewriteEmbeds, richKindForExt, parseButtons, parseButtonRows, removeButtonBlocks, buttonsToRichMarkdown, buttonToHtml, buttonBlockAt, parseButtonAlign, type InlineButton } from '../src/markdown';
 
 // `expect(x).toBe(y)` over node:assert, so the ported test bodies stay unchanged.
 function expect(received: unknown) {
@@ -45,6 +45,20 @@ test('Italic', () => {
   const markdown = '*italic text*';
   const expected = `<i>italic text</i>`;
   expect(mdToTelegramHtml(markdown)).toBe(expected);
+});
+
+test('Italic with underscores', () => {
+  expect(mdToTelegramHtml('_italic text_')).toBe('<i>italic text</i>');
+  expect(mdToTelegramHtml('a _b_ c')).toBe('a <i>b</i> c');
+  expect(mdToTelegramHtml('_a_ _b_')).toBe('<i>a</i> <i>b</i>');
+  expect(mdToTelegramHtml('_a__b_')).toBe('<i>a</i><i>b</i>');
+});
+
+test('Underscores inside words stay as they are', () => {
+  expect(mdToTelegramHtml('snake_case_name')).toBe('snake_case_name');
+  expect(mdToTelegramHtml('имя_файла_тут')).toBe('имя_файла_тут');
+  // A candidate ruled out by the character before it doesn't hide a later one.
+  expect(mdToTelegramHtml('a_b _c_')).toBe('a_b <i>c</i>');
 });
 
 test('Bold+Italic', () => {
@@ -409,4 +423,64 @@ test('Buttons: rich markdown rows for account posts', () => {
     '<tg-button-row>\n  <tg-button type="disabled">Sold &lt;out&gt;</tg-button>\n</tg-button-row>');
   assert.equal(buttonsToRichMarkdown([]), '');
   assert.throws(() => buttonsToRichMarkdown(parseButtons(BUTTONS_NOTE)), /BUTTON_NO_ACTION/);
+});
+
+test('Buttons: a written button reads back the same', () => {
+  const buttons: InlineButton[] = [
+    { text: 'Website', url: 'https://example.com/?a=1&b="2"', color: 'success' },
+    { text: 'Copy & <paste> &amp;', copy: "PROMO 'X' &lt;", color: 'danger', emojiId: '5368324170671202286', emojiFallback: '👍' },
+    { text: 'Sold out', disabled: true, color: 'primary', emojiId: '123456789' },
+  ];
+  for (const button of buttons) assert.deepEqual(parseButtonRows(buttonToHtml(button)), [[button]]);
+  assert.equal(buttonToHtml(buttons[0]), '<button href="https://example.com/?a=1&b=&quot;2&quot;" color="green">Website</button>');
+  assert.equal(buttonToHtml({ text: 'A', disabled: true, url: 'https://a.com' }), '<button disabled>A</button>');
+});
+
+const ROW_A = '<tg-button-row>\n  <tg-button type="url" url="https://a.com">A</tg-button>\n</tg-button-row>';
+const BLOCK_A = '```tg-buttons\n<button href="https://a.com">A</button>\n```';
+
+test('Buttons: rich posts carry each block where it is written', () => {
+  assert.equal(obsidianToRichMarkdown(`Before.\n\n${BLOCK_A}\n\nAfter.`, { buttons: true }), `Before.\n\n${ROW_A}\n\nAfter.`);
+  // A block right under a line of text still becomes its own block.
+  assert.equal(obsidianToRichMarkdown(`Before.\n${BLOCK_A}\nAfter.`, { buttons: true }), `Before.\n\n${ROW_A}\n\nAfter.`);
+  // Two blocks, each in its own place; the end of the post closes on the second.
+  assert.equal(
+    obsidianToRichMarkdown(`One.\n\n${BLOCK_A}\n\nTwo.\n\n${BLOCK_A.replace('A</button>', 'B</button>')}`, { buttons: true }),
+    `One.\n\n${ROW_A}\n\nTwo.\n\n${ROW_A.replace('>A<', '>B<')}`,
+  );
+  // Deliberate empty lines before the block are kept, as anywhere else.
+  assert.equal(obsidianToRichMarkdown(`Before.\n\n\n${BLOCK_A}`, { buttons: true }), `Before.\n\n \n\n${ROW_A}`);
+  // Without `buttons` (comments) the block is simply dropped.
+  assert.equal(obsidianToRichMarkdown(`Before.\n\n${BLOCK_A}\n\nAfter.`), 'Before.\n\nAfter.');
+});
+
+test('Buttons: a commented-out block, or buttons alone, send nothing', () => {
+  assert.equal(obsidianToRichMarkdown(`Text.\n\n%%\n${BLOCK_A}\n%%`, { buttons: true }), 'Text.');
+  assert.equal(obsidianToRichMarkdown(BLOCK_A, { buttons: true }), '');
+  assert.throws(() => obsidianToRichMarkdown('Text.\n```tg-buttons\n<button>Nothing</button>\n```', { buttons: true }), /BUTTON_NO_ACTION/);
+});
+
+test('Buttons: an align line lines the rows up', () => {
+  assert.equal(parseButtonAlign('align: center\n<button>A</button>'), 'center');
+  assert.equal(parseButtonAlign('<button>A</button>\n  Align = Right  '), 'right');
+  assert.equal(parseButtonAlign('align: centre'), 'center');
+  assert.equal(parseButtonAlign('align: middle'), undefined);
+  const out = obsidianToRichMarkdown('Text.\n\n```tg-buttons\nalign: left\n<button href="https://a.com">A</button>\n<button disabled>B</button>\n```', { buttons: true });
+  assert.equal(out, 'Text.\n\n<tg-button-row align="left">\n  <tg-button type="url" url="https://a.com">A</tg-button>\n</tg-button-row>\n<tg-button-row align="left">\n  <tg-button type="disabled">B</tg-button>\n</tg-button-row>');
+  // The align line is no button row of its own.
+  assert.equal(parseButtonRows('align: left\n<button disabled>B</button>').length, 1);
+});
+
+test('Buttons: finding the block around the cursor', () => {
+  const note = 'Text\n```tg-buttons\n<button href="https://a.com">A</button>\n```\nAfter\n```js\nx\n```';
+  const open = note.indexOf('```tg-buttons');
+  const close = note.indexOf('```\nAfter');
+  const block = { contentFrom: note.indexOf('<button'), contentTo: close };
+  assert.deepEqual(buttonBlockAt(note, open), block);
+  assert.deepEqual(buttonBlockAt(note, note.indexOf('A</button>')), block);
+  assert.deepEqual(buttonBlockAt(note, close + 3), block);
+  assert.equal(buttonBlockAt(note, 2), null);
+  assert.equal(buttonBlockAt(note, close + 4), null);
+  assert.equal(buttonBlockAt(note, note.indexOf('x')), null);
+  assert.deepEqual(buttonBlockAt('```tg-buttons\n```', 3), { contentFrom: 14, contentTo: 14 });
 });

@@ -1,10 +1,32 @@
 # Changelog
 
-## 7.0.1
+## 7.1.2
 
 ### Content markers feature (fork)
 
 * **Post content markers.** A new feature allowing you to mark a specific portion of a note for publication using start and end markers. Text between `:::post-start-here` and `:::post-end-here` (configurable) will be published, while everything outside the markers is ignored. Markers can be set globally in the plugin settings or per-preset. Use the **Insert content markers** command from the editor context menu to quickly add markers to your note.
+
+
+## 7.1.1
+
+### Improvements and bug fixes
+
+* Publishing a note as a reply to a message or post is now set up in the settings panel of the preview pane (in the advanced publishing menu).
+* Removed the "General" heading from the plugin settings.
+* The mtcute library was updated to 0.32.8.
+
+
+## 7.1.0
+
+### New features
+
+* **Insert window.** Buttons, maps, media, collages, slideshows, references and formulas are now inserted from the context menu through a window with a tab for each element and a preview. A map can be added from a Google Maps, Yandex Maps, 2GIS or other service link, media picked from the vault, and a button placed in an existing row.
+* **Buttons inside rich-text posts.** In the "Bot · Rich" and "Account · Rich" methods, buttons now stand where the `tg-buttons` block is written in the note rather than only under the post, and can be aligned left, center or right.
+
+### Improvements and bug fixes
+
+* Fixed a bug where captions on local media written as `![](file "Caption")` weren't kept in rich-text posts.
+* A message link pasted into the "Post without a preset" field is now added as a reply right away, without pressing Enter.
 
 
 ## 7.0.0
